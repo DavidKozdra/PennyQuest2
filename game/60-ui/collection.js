@@ -393,7 +393,8 @@ function renderCollection() {
         <div style="font-family:'Press Start 2P';font-size:0.5625rem;text-align:center;">${fmt$(p.value)}</div>
         <div style="font-family:'VT323';font-size:0.875rem;text-align:center;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(pennyMarkCount(p) ? markDisplayNames(p).join(" · ") : gradeName(p.grade))}</div>`;
     attachTilt(card, 16, 12);
-    card.addEventListener("click", () => showPennyDetail(p));
+    showPennyFace(card.querySelector(".penny-circle"), p, 96);
+    enablePennyDetail(card, () => showPennyDetail(p));
     grid.appendChild(card);
   }
 }
@@ -459,35 +460,139 @@ function renderPackMasteryInto(root) {
   if (upgrade) upgrade.addEventListener("click", () => trainSelectedPack(key));
 }
 
-function showPennyDetail(p) {
-  const wrap = document.createElement("div");
-  wrap.className = "modal-wrap";
-  wrap.innerHTML = `
-      <div class="paper-bg pixel-border" style="max-width:32.5rem;width:100%;padding:0.875rem;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div style="font-family:'Press Start 2P';font-size:0.75rem;">${escapeHtml(p.year)} ${escapeHtml(p.mint || "")}</div>
-          <button id="pd-x">X</button>
-        </div>
-        <div style="margin-top:0.75rem;display:flex;gap:0.75rem;flex-wrap:wrap;">
-          <div class="penny-circle" style="width:6.875rem;height:6.875rem;">${escapeHtml(p.year)}</div>
-          <div style="flex:1;min-width:12.5rem;font-family:'VT323';font-size:1.125rem;color:#1a0f08;">
-            <div>${escapeHtml(t("penny.grade"))}: <b>${escapeHtml(gradeName(p.grade))}</b> (${p.grade.mult}x) — ${escapeHtml(gradeFlavor(p.grade))}</div>
-            <div>${escapeHtml(t("penny.marks"))}: <b>${escapeHtml(markDisplayNames(p).join(", ") || t("error.None"))}</b>${
-              pennyMarkCount(p)
-                ? ` (${pennyMarks(p)
-                    .reduce((mult, mark) => mult * (Number(mark.bonus) || 1), 1)
-                    .toFixed(2)}x)`
-                : ""
-            }</div>
-            <div>${escapeHtml(t("penny.auth"))}: ${escapeHtml(authName(p.authenticator))} (${p.authenticator.mult}x)</div>
-            <div>${escapeHtml(t("penny.market"))}: ${p.marketDemand.toFixed(2)}x • ${escapeHtml(t("penny.rarity"))} ${p.rarityMod.toFixed(1)}x</div>
-            <div style="margin-top:0.5rem;font-family:'Press Start 2P';font-size:0.875rem;">${escapeHtml(t("penny.value"))} ${fmt$(p.value)}</div>
-          </div>
-        </div>
-      </div>`;
-  wrap.addEventListener("click", (e) => {
-    if (e.target === wrap) wrap.remove();
+// Cards and the inspector use the same struck face as the toss. Keep the
+// original text fallback available to clients without the renderer.
+function showPennyFace(host, p, size) {
+  if (!window.PennyTable?.pennyFace) return false;
+  const face = window.PennyTable.pennyFace(pennyModel(p), size);
+  face.setAttribute("aria-hidden", "true");
+  host.classList.add("minted");
+  host.replaceChildren(face);
+  return true;
+}
+
+function enablePennyDetail(target, open) {
+  target.tabIndex = 0;
+  target.setAttribute("role", "button");
+  target.setAttribute("aria-haspopup", "dialog");
+  target.addEventListener("click", open);
+  target.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) open();
   });
-  wrap.querySelector("#pd-x").addEventListener("click", () => wrap.remove());
+}
+
+let pennyLoupe = null;
+function showPennyDetail(p, finds = [p]) {
+  if (!p || blockingModalIsOpen()) return;
+  const wrap = document.createElement("dialog");
+  wrap.className = "modal-wrap penny-view";
+  wrap.setAttribute("aria-labelledby", "pd-title");
+  wrap.innerHTML = `
+    <section class="penny-case">
+      <header>
+        <h2 id="pd-title"></h2>
+        <strong id="pd-value"></strong>
+        <button id="pd-x" aria-label="${escapeHtml(t("penny.close"))}">×</button>
+      </header>
+      <div class="penny-study">
+        <div class="penny-stage">
+          <div id="pd-model"></div>
+          <small id="pd-hint">${escapeHtml(t("penny.rotate"))}</small>
+        </div>
+        <div class="penny-report">
+          <div id="pd-marks" aria-live="polite"></div>
+          <div id="pd-facts"></div>
+          ${
+            finds.length > 1
+              ? `<div class="penny-browse">
+            <button id="pd-prev" aria-label="${escapeHtml(t("penny.previous"))}">◀</button>
+            <output id="pd-index"></output>
+            <button id="pd-next" aria-label="${escapeHtml(t("penny.next"))}">▶</button>
+          </div>`
+              : ""
+          }
+        </div>
+      </div>
+    </section>`;
+  const get = (selector) => wrap.querySelector(selector);
+  const previous = document.activeElement;
+  let index = 0;
+  function close() {
+    wrap.close?.();
+    wrap.remove();
+    if (previous?.isConnected) previous.focus({ preventScroll: true });
+  }
+  wrap.addEventListener("click", (e) => {
+    if (e.target === wrap) close();
+  });
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      e.preventDefault();
+      close();
+    }
+  });
+  get("#pd-x").addEventListener("click", close);
+  wrap.addEventListener("cancel", close);
   overlayRoot.appendChild(wrap);
+  if (wrap.showModal) wrap.showModal();
+  else wrap.setAttribute("open", "");
+  pennyLoupe ??= window.PennyTable?.createLoupe?.();
+  const host = get("#pd-model");
+  if (pennyLoupe) {
+    host.append(pennyLoupe.canvas);
+    pennyLoupe.canvas.setAttribute("aria-describedby", "pd-hint");
+    pennyLoupe.canvas.setAttribute("aria-label", t("penny.rotate"));
+  } else get("#pd-hint").hidden = true;
+
+  function render() {
+    const coin = finds[index];
+    const model = pennyModel(coin);
+    const rawMint = model.mint;
+    const title =
+      coin.year +
+      (rawMint && !String(coin.year).includes("-" + rawMint)
+        ? " " + rawMint
+        : "");
+    get("#pd-title").textContent = title;
+    get("#pd-value").textContent = fmt$(
+      coin === G.current
+        ? finalPennyValue(coin)
+        : (coin.collectedValue ?? coin.value),
+    );
+    const marks = pennyMarks(coin);
+    const factor = marks.reduce(
+      (mult, mark) => mult * (Number(mark.bonus) || 1),
+      1,
+    );
+    get("#pd-marks").innerHTML = `
+      <div>${escapeHtml(t("penny.marks"))} ${marks.length ? `<b>×${factor.toFixed(2)}</b>` : ""}</div>
+      ${marks.length ? marks.map((mark) => `<strong>${escapeHtml(errorName(mark))}</strong>`).join("") : escapeHtml(t("error.None"))}`;
+    get("#pd-facts").innerHTML = `
+      <div>${escapeHtml(t("penny.grade"))} <b>${escapeHtml(gradeName(coin.grade))} ×${coin.grade.mult}</b></div>
+      <small>${escapeHtml(gradeFlavor(coin.grade))}</small>
+      <div>${escapeHtml(t("penny.auth"))} <b>${escapeHtml(authName(coin.authenticator))} ×${coin.authenticator.mult}</b></div>
+      <div>${escapeHtml(t("penny.market"))} ×${coin.marketDemand.toFixed(2)} · ${escapeHtml(t("penny.rarity"))} ×${coin.rarityMod.toFixed(1)}</div>`;
+    if (get("#pd-index"))
+      get("#pd-index").textContent = index + 1 + " / " + finds.length;
+    if (pennyLoupe) pennyLoupe.show(model, rollSummaryReducedMotion());
+    else if (!showPennyFace(host, coin, 320)) {
+      host.className = "penny-circle";
+      host.textContent = title;
+    }
+  }
+  for (const [id, step] of [
+    ["#pd-prev", -1],
+    ["#pd-next", 1],
+  ]) {
+    get(id)?.addEventListener("click", () => {
+      index = (index + finds.length + step) % finds.length;
+      render();
+    });
+  }
+  render();
+  (pennyLoupe?.canvas || get("#pd-x")).focus({ preventScroll: true });
 }

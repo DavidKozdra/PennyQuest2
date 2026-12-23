@@ -492,7 +492,7 @@ const ROLL_SIZE = 50;
 const ROLL_COST = 50;
 const LUCKY_COST = 25;
 const DAYS_PER_WEEK = 7;
-const DAY_DURATION_MS = 120_000;
+const DAY_DURATION_MS = 20_000;
 const PACK_OPEN_MS = 560;
 const ENERGY_RECOVERY_MS = 1000;
 const ENERGY_MAX = 60;
@@ -10445,6 +10445,11 @@ Object.assign(STRINGS.en, {
     `${count} ${count === 1 ? "notification" : "notifications"}`,
   "hud.look":
     "Drag or use WASD to look around. Tap the roll or press Space to crack it. Q / E switch packs. B buys the selected pack.",
+  "penny.inspect": "Inspect penny",
+  "penny.rotate": "Drag to turn · Tap to flip",
+  "penny.previous": "Previous penny",
+  "penny.next": "Next penny",
+  "penny.close": "Close",
   "hud.inspect": "Inspect every penny",
   "hud.inspectHint":
     "Choose marks and keep coins one at a time instead of collecting a roll automatically.",
@@ -10475,6 +10480,11 @@ Object.assign(STRINGS.es, {
     `${count} ${count === 1 ? "notificación" : "notificaciones"}`,
   "hud.look":
     "Arrastra o usa WASD para mirar. Toca el rollo o pulsa Espacio para abrirlo. Q / E cambian el paquete. B compra.",
+  "penny.inspect": "Examinar centavo",
+  "penny.rotate": "Arrastra para girar · Toca para voltear",
+  "penny.previous": "Centavo anterior",
+  "penny.next": "Centavo siguiente",
+  "penny.close": "Cerrar",
   "hud.inspect": "Inspeccionar cada centavo",
   "hud.inspectHint":
     "Elige marcas y guarda monedas de una en una en vez de recoger el rollo automáticamente.",
@@ -10505,6 +10515,11 @@ Object.assign(STRINGS.fr, {
   "hud.alerts": ({ count }) => `${count} notification${count === 1 ? "" : "s"}`,
   "hud.look":
     "Glissez ou utilisez WASD pour regarder. Touchez le rouleau ou appuyez sur Espace pour l’ouvrir. Q / E changent le pack. B pour acheter.",
+  "penny.inspect": "Examiner la pièce",
+  "penny.rotate": "Faites glisser pour tourner · Touchez pour retourner",
+  "penny.previous": "Pièce précédente",
+  "penny.next": "Pièce suivante",
+  "penny.close": "Fermer",
   "hud.inspect": "Examiner chaque pièce",
   "hud.inspectHint":
     "Choisissez les marques et gardez les pièces une par une au lieu de ramasser le rouleau automatiquement.",
@@ -10536,6 +10551,11 @@ Object.assign(STRINGS.de, {
     `${count} ${count === 1 ? "Mitteilung" : "Mitteilungen"}`,
   "hud.look":
     "Ziehen oder WASD zum Umsehen. Antippen oder Leertaste zum Öffnen. Q / E wechseln das Pack. B zum Kaufen.",
+  "penny.inspect": "Cent ansehen",
+  "penny.rotate": "Ziehen zum Drehen · Tippen zum Wenden",
+  "penny.previous": "Vorherige Münze",
+  "penny.next": "Nächste Münze",
+  "penny.close": "Schließen",
   "hud.inspect": "Jeden Cent prüfen",
   "hud.inspectHint":
     "Wähle Marken und behalte einzelne Münzen, statt die ganze Rolle automatisch einzusammeln.",
@@ -10565,6 +10585,11 @@ Object.assign(STRINGS.ja, {
   "hud.alerts": ({ count }) => `通知 ${count} 件`,
   "hud.look":
     "ドラッグかWASDで見回す。タップかスペースで開封。Q / Eでパック変更、Bで購入。",
+  "penny.inspect": "硬貨を調べる",
+  "penny.rotate": "ドラッグで回転 · タップで裏返す",
+  "penny.previous": "前の硬貨",
+  "penny.next": "次の硬貨",
+  "penny.close": "閉じる",
   "hud.inspect": "1枚ずつ調べる",
   "hud.inspectHint":
     "自動でロールを回収せず、マークを選んで1枚ずつ保管します。",
@@ -10595,6 +10620,11 @@ Object.assign(PT_STRINGS, {
     `${count} ${count === 1 ? "notificação" : "notificações"}`,
   "hud.look":
     "Arraste ou use WASD para olhar. Toque no rolo ou pressione Espaço para abrir. Q / E trocam o pacote. B compra.",
+  "penny.inspect": "Examinar centavo",
+  "penny.rotate": "Arraste para girar · Toque para virar",
+  "penny.previous": "Centavo anterior",
+  "penny.next": "Próximo centavo",
+  "penny.close": "Fechar",
   "hud.inspect": "Examinar cada centavo",
   "hud.inspectHint":
     "Escolha marcas e guarde cada moeda em vez de coletar o rolo automaticamente.",
@@ -10624,6 +10654,11 @@ Object.assign(ZH_STRINGS, {
   "hud.recovery": "不开包时每秒恢复 1 点能量。",
   "hud.alerts": ({ count }) => `${count} 条通知`,
   "hud.look": "拖动或用 WASD 环顾。点按或按空格键开包。Q / E 切换，B 购买。",
+  "penny.inspect": "查看硬币",
+  "penny.rotate": "拖动旋转 · 轻触翻面",
+  "penny.previous": "上一枚硬币",
+  "penny.next": "下一枚硬币",
+  "penny.close": "关闭",
   "hud.inspect": "逐枚查看",
   "hud.inspectHint": "选择标记，逐枚收集硬币，关闭自动整卷收取。",
   "counter.skip": "跳过今天",
@@ -10651,6 +10686,11 @@ Object.assign(KO_STRINGS, {
   "hud.alerts": ({ count }) => `알림 ${count}개`,
   "hud.look":
     "드래그 또는 WASD로 둘러보고 탭이나 스페이스로 개봉하세요. Q / E로 팩을 바꾸고 B로 구매합니다.",
+  "penny.inspect": "동전 살펴보기",
+  "penny.rotate": "드래그하여 회전 · 탭하여 뒤집기",
+  "penny.previous": "이전 동전",
+  "penny.next": "다음 동전",
+  "penny.close": "닫기",
   "hud.inspect": "페니 하나씩 살피기",
   "hud.inspectHint":
     "롤 전체를 자동으로 수집하는 대신 마크를 고르고 동전을 하나씩 보관합니다.",
@@ -15726,6 +15766,23 @@ function renderMenuBackground() {
   }).join("");
 }
 
+// Spinning "3D" cube shown to the right of the title. It sits first in the
+// markup (CSS order moves it to the end) so the title words keep their
+// :last-child styling, and lives inside the h1 so it scales with the title.
+const TITLE_CUBE_HTML = `<span class="title-cube" aria-hidden="true"><span class="title-cube-spin">${[
+  "front",
+  "back",
+  "right",
+  "left",
+  "top",
+  "bottom",
+]
+  .map(
+    (face) =>
+      `<span class="title-cube-face title-cube-${face}"><b>3D</b></span>`,
+  )
+  .join("")}</span></span>`;
+
 // Per-letter spans drive the title's staggered wave animation.
 function menuTitleLetters(title) {
   let index = 0;
@@ -15758,7 +15815,8 @@ function renderMenu() {
     t("menu.actionsAria"),
   );
   el.querySelector("#menu-title").setAttribute("aria-label", t("menu.title"));
-  el.querySelector("#menu-title").innerHTML = menuTitleLetters(t("menu.title"));
+  el.querySelector("#menu-title").innerHTML =
+    TITLE_CUBE_HTML + menuTitleLetters(t("menu.title"));
   el.querySelector("#menu-kicker").textContent = t("menu.kicker");
   const marqueeTrack = el.querySelector("#menu-marquee-track");
   if (marqueeTrack) {
@@ -16697,8 +16755,8 @@ const TUTORIAL_STEPS = [
     targetName: "the phone",
   },
   {
-    title: `${icon("pack")} TWO MINUTES A DAY`,
-    body: `Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Recover <b>1${icon("energy")} per second</b> between packs, even on your phone. The clock collects your roll at zero. Use <b>SKIP DAY</b> to finish early.`,
+    title: `${icon("pack")} TWENTY SECONDS A DAY`,
+    body: `Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Recover <b>1${icon("energy")} per second</b> between packs, even on your phone. The clock pauses while your phone is out and collects your roll at zero. Use <b>SKIP DAY</b> to finish early.`,
     target: "#hud-energy",
     targetName: "the energy meter",
   },
@@ -17277,6 +17335,8 @@ screensCtl.registerScreen("open", {
       requestEndDay();
     });
     attachTilt(s.el.querySelector("#pcard"));
+    const face = s.el.querySelector("#penny-face");
+    enablePennyDetail(face, () => showPennyDetail(G.current));
     return s;
   },
   show() {
@@ -17637,11 +17697,15 @@ function renderCurrentPenny() {
   });
   chip.style.background = `linear-gradient(135deg, ${chipPack.colors[0]}, ${chipPack.colors[1]})`;
   const face = el.querySelector("#penny-face");
-  face.innerHTML = `<div style="transform:rotate(-8deg);">
+  face.setAttribute("aria-label", t("penny.inspect") + " · " + p.year);
+  face.title = t("penny.inspect");
+  if (!showPennyFace(face, p, 176)) {
+    face.innerHTML = `<div style="transform:rotate(-8deg);">
         <div>${escapeHtml(p.year)}</div>
         <div style="font-size:1rem;margin-top:0.25rem;">${escapeHtml(p.mint || "•")}</div>
         <div style="font-size:0.4375rem;margin-top:0.375rem;opacity:.8;">${escapeHtml(t("open.oneCent"))}</div>
       </div>`;
+  }
   face.style.animation = "none";
   void face.offsetWidth;
   face.style.animation =
@@ -18072,6 +18136,7 @@ function finishRoll(showSummary = true, options = {}) {
     if (!showSummary) play("win");
     showTableResult({
       ...computeBreakdown(roll.collected),
+      pennies: roll.collected,
       mp: (roll.masteryEarned || 0) + extraMP,
     });
     if (showSummary && inspecting) {
@@ -18473,6 +18538,7 @@ function settlePackBatch(entries, powered) {
       {
         total,
         count: pennyCount,
+        pennies: batch.collected,
         errors: G.weekStats.errors - beforeErrors,
         mp: G.packMasteryPoints - beforeMP,
       },
@@ -19254,7 +19320,8 @@ function renderCollection() {
         <div style="font-family:'Press Start 2P';font-size:0.5625rem;text-align:center;">${fmt$(p.value)}</div>
         <div style="font-family:'VT323';font-size:0.875rem;text-align:center;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(pennyMarkCount(p) ? markDisplayNames(p).join(" · ") : gradeName(p.grade))}</div>`;
     attachTilt(card, 16, 12);
-    card.addEventListener("click", () => showPennyDetail(p));
+    showPennyFace(card.querySelector(".penny-circle"), p, 96);
+    enablePennyDetail(card, () => showPennyDetail(p));
     grid.appendChild(card);
   }
 }
@@ -19320,37 +19387,141 @@ function renderPackMasteryInto(root) {
   if (upgrade) upgrade.addEventListener("click", () => trainSelectedPack(key));
 }
 
-function showPennyDetail(p) {
-  const wrap = document.createElement("div");
-  wrap.className = "modal-wrap";
-  wrap.innerHTML = `
-      <div class="paper-bg pixel-border" style="max-width:32.5rem;width:100%;padding:0.875rem;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div style="font-family:'Press Start 2P';font-size:0.75rem;">${escapeHtml(p.year)} ${escapeHtml(p.mint || "")}</div>
-          <button id="pd-x">X</button>
-        </div>
-        <div style="margin-top:0.75rem;display:flex;gap:0.75rem;flex-wrap:wrap;">
-          <div class="penny-circle" style="width:6.875rem;height:6.875rem;">${escapeHtml(p.year)}</div>
-          <div style="flex:1;min-width:12.5rem;font-family:'VT323';font-size:1.125rem;color:#1a0f08;">
-            <div>${escapeHtml(t("penny.grade"))}: <b>${escapeHtml(gradeName(p.grade))}</b> (${p.grade.mult}x) — ${escapeHtml(gradeFlavor(p.grade))}</div>
-            <div>${escapeHtml(t("penny.marks"))}: <b>${escapeHtml(markDisplayNames(p).join(", ") || t("error.None"))}</b>${
-              pennyMarkCount(p)
-                ? ` (${pennyMarks(p)
-                    .reduce((mult, mark) => mult * (Number(mark.bonus) || 1), 1)
-                    .toFixed(2)}x)`
-                : ""
-            }</div>
-            <div>${escapeHtml(t("penny.auth"))}: ${escapeHtml(authName(p.authenticator))} (${p.authenticator.mult}x)</div>
-            <div>${escapeHtml(t("penny.market"))}: ${p.marketDemand.toFixed(2)}x • ${escapeHtml(t("penny.rarity"))} ${p.rarityMod.toFixed(1)}x</div>
-            <div style="margin-top:0.5rem;font-family:'Press Start 2P';font-size:0.875rem;">${escapeHtml(t("penny.value"))} ${fmt$(p.value)}</div>
-          </div>
-        </div>
-      </div>`;
-  wrap.addEventListener("click", (e) => {
-    if (e.target === wrap) wrap.remove();
+// Cards and the inspector use the same struck face as the toss. Keep the
+// original text fallback available to clients without the renderer.
+function showPennyFace(host, p, size) {
+  if (!window.PennyTable?.pennyFace) return false;
+  const face = window.PennyTable.pennyFace(pennyModel(p), size);
+  face.setAttribute("aria-hidden", "true");
+  host.classList.add("minted");
+  host.replaceChildren(face);
+  return true;
+}
+
+function enablePennyDetail(target, open) {
+  target.tabIndex = 0;
+  target.setAttribute("role", "button");
+  target.setAttribute("aria-haspopup", "dialog");
+  target.addEventListener("click", open);
+  target.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) open();
   });
-  wrap.querySelector("#pd-x").addEventListener("click", () => wrap.remove());
+}
+
+let pennyLoupe = null;
+function showPennyDetail(p, finds = [p]) {
+  if (!p || blockingModalIsOpen()) return;
+  const wrap = document.createElement("dialog");
+  wrap.className = "modal-wrap penny-view";
+  wrap.setAttribute("aria-labelledby", "pd-title");
+  wrap.innerHTML = `
+    <section class="penny-case">
+      <header>
+        <h2 id="pd-title"></h2>
+        <strong id="pd-value"></strong>
+        <button id="pd-x" aria-label="${escapeHtml(t("penny.close"))}">×</button>
+      </header>
+      <div class="penny-study">
+        <div class="penny-stage">
+          <div id="pd-model"></div>
+          <small id="pd-hint">${escapeHtml(t("penny.rotate"))}</small>
+        </div>
+        <div class="penny-report">
+          <div id="pd-marks" aria-live="polite"></div>
+          <div id="pd-facts"></div>
+          ${
+            finds.length > 1
+              ? `<div class="penny-browse">
+            <button id="pd-prev" aria-label="${escapeHtml(t("penny.previous"))}">◀</button>
+            <output id="pd-index"></output>
+            <button id="pd-next" aria-label="${escapeHtml(t("penny.next"))}">▶</button>
+          </div>`
+              : ""
+          }
+        </div>
+      </div>
+    </section>`;
+  const get = (selector) => wrap.querySelector(selector);
+  const previous = document.activeElement;
+  let index = 0;
+  function close() {
+    wrap.close?.();
+    wrap.remove();
+    if (previous?.isConnected) previous.focus({ preventScroll: true });
+  }
+  wrap.addEventListener("click", (e) => {
+    if (e.target === wrap) close();
+  });
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      e.preventDefault();
+      close();
+    }
+  });
+  get("#pd-x").addEventListener("click", close);
+  wrap.addEventListener("cancel", close);
   overlayRoot.appendChild(wrap);
+  if (wrap.showModal) wrap.showModal();
+  else wrap.setAttribute("open", "");
+  pennyLoupe ??= window.PennyTable?.createLoupe?.();
+  const host = get("#pd-model");
+  if (pennyLoupe) {
+    host.append(pennyLoupe.canvas);
+    pennyLoupe.canvas.setAttribute("aria-describedby", "pd-hint");
+    pennyLoupe.canvas.setAttribute("aria-label", t("penny.rotate"));
+  } else get("#pd-hint").hidden = true;
+
+  function render() {
+    const coin = finds[index];
+    const model = pennyModel(coin);
+    const rawMint = model.mint;
+    const title =
+      coin.year +
+      (rawMint && !String(coin.year).includes("-" + rawMint)
+        ? " " + rawMint
+        : "");
+    get("#pd-title").textContent = title;
+    get("#pd-value").textContent = fmt$(
+      coin === G.current
+        ? finalPennyValue(coin)
+        : (coin.collectedValue ?? coin.value),
+    );
+    const marks = pennyMarks(coin);
+    const factor = marks.reduce(
+      (mult, mark) => mult * (Number(mark.bonus) || 1),
+      1,
+    );
+    get("#pd-marks").innerHTML = `
+      <div>${escapeHtml(t("penny.marks"))} ${marks.length ? `<b>×${factor.toFixed(2)}</b>` : ""}</div>
+      ${marks.length ? marks.map((mark) => `<strong>${escapeHtml(errorName(mark))}</strong>`).join("") : escapeHtml(t("error.None"))}`;
+    get("#pd-facts").innerHTML = `
+      <div>${escapeHtml(t("penny.grade"))} <b>${escapeHtml(gradeName(coin.grade))} ×${coin.grade.mult}</b></div>
+      <small>${escapeHtml(gradeFlavor(coin.grade))}</small>
+      <div>${escapeHtml(t("penny.auth"))} <b>${escapeHtml(authName(coin.authenticator))} ×${coin.authenticator.mult}</b></div>
+      <div>${escapeHtml(t("penny.market"))} ×${coin.marketDemand.toFixed(2)} · ${escapeHtml(t("penny.rarity"))} ×${coin.rarityMod.toFixed(1)}</div>`;
+    if (get("#pd-index"))
+      get("#pd-index").textContent = index + 1 + " / " + finds.length;
+    if (pennyLoupe) pennyLoupe.show(model, rollSummaryReducedMotion());
+    else if (!showPennyFace(host, coin, 320)) {
+      host.className = "penny-circle";
+      host.textContent = title;
+    }
+  }
+  for (const [id, step] of [
+    ["#pd-prev", -1],
+    ["#pd-next", 1],
+  ]) {
+    get(id)?.addEventListener("click", () => {
+      index = (index + finds.length + step) % finds.length;
+      render();
+    });
+  }
+  render();
+  (pennyLoupe?.canvas || get("#pd-x")).focus({ preventScroll: true });
 }
 // ---- ITEMS screen ----
 screensCtl.registerScreen("items", {
@@ -23040,7 +23211,7 @@ const INTRO_LINES = [
   },
   {
     id: "l4",
-    text: "Two minutes a day to crack packs. I collect at the end of the week. You in?",
+    text: "Twenty seconds a day to crack packs. I collect at the end of the week. You in?",
     choices: [{ id: "yes", label: "YES, I'M IN" }],
   },
 ];
@@ -23503,18 +23674,38 @@ function handleFieldKey(event) {
   else if (event.code === "KeyE") pressTableButton("pack-next");
   else if (event.code === "KeyB") pressTableButton("btn-buy-pack");
   else if (event.target.tagName === "SELECT") return false;
-  else if (event.code === "Space") pressTableButton("btn-crack");
-  else if (!tableView?.key(event.code, true)) return false;
+  else if (event.code === "Space") {
+    if (event.target.matches?.(".view-marks")) return false;
+    pressTableButton("btn-crack");
+  } else if (!tableView?.key(event.code, true)) return false;
   event.preventDefault();
   return true;
 }
 
-function scatterTableCoins(pennies, reduced) {
-  const coins = pennies.map((p) => ({
+// Pass a snapshot of just the physical features to the renderer. The mark
+// names are stable across locales and include the legacy single-error field.
+function pennyModel(p) {
+  const grade = GRADES.findIndex((g) => g.name === p.grade?.name);
+  const label = String(p.year);
+  const variety = label.split(" ").slice(1).join(" ");
+  // A named issue can specify a different mint from a pack's default.
+  const mint = label.match(/^\d{4}-([DS])\b/)?.[1] || p.mint || "";
+  return {
+    id: p.id,
+    year: String(p.baseYear || parseInt(p.year, 10) || ""),
+    variety,
+    mint: variety === "No D" ? "" : mint,
+    grade: grade < 0 ? 2 : grade,
+    copper: !!p.isCopper,
     red: !!p.isRed,
-    marked: pennyMarkCount(p) > 0,
-  }));
-  tableView.crack(coins, reduced);
+    marks: markNames(p),
+  };
+}
+
+function scatterTableCoins(pennies, reduced) {
+  const coins = pennies.slice(0, 160).map(pennyModel);
+  const focusIndex = coins.findIndex((coin) => coin.marks.length > 0);
+  tableView.crack(coins, reduced, focusIndex);
   if (!reduced) play("spill");
 }
 
@@ -23542,7 +23733,7 @@ function resetTable() {
     phone.querySelector("#phone-contracts").removeAttribute("data-ready");
 }
 function renderReceipt() {
-  const { total, count, errors, mp } = lastReceipt;
+  const { total, count, errors, mp, finds } = lastReceipt;
   lastReceipt.language = G.settings.language;
   const result = document.getElementById("roll-result");
   result.innerHTML = `<b${total < 0 ? ' class="loss"' : ""}>${total > 0 ? "+" : ""}${fmt$(total)}</b>
@@ -23553,9 +23744,30 @@ function renderReceipt() {
   const receipt = phone.querySelector("#phone-receipt");
   receipt.innerHTML = result.innerHTML;
   receipt.hidden = false;
+  if (finds.length) {
+    for (const host of [result, receipt]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "view-marks";
+      const names = markDisplayNames(finds[0]);
+      const label = names.join(" · ");
+      button.title = label;
+      button.innerHTML =
+        `<svg viewBox="0 0 20 20" width="17" height="17" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5M5 8q0-2 2-3"/>
+      </svg>` +
+        escapeHtml(names[0]) +
+        (names.length > 1 ? " +" + (names.length - 1) : "") +
+        " ›";
+      button.setAttribute("aria-label", t("penny.inspect") + " · " + label);
+      button.addEventListener("click", () => showPennyDetail(finds[0], finds));
+      host.append(button);
+    }
+  }
 }
-function showTableResult({ total, count, errors, mp }, batch = false) {
-  lastReceipt = { total, count, errors, mp, unread: true };
+function showTableResult({ total, count, errors, mp, pennies }, batch = false) {
+  const finds = pennies.filter((p) => pennyMarkCount(p) > 0);
+  lastReceipt = { total, count, errors, mp, finds, unread: true };
   renderReceipt();
   updatePhoneBadge();
   const reduced = rollSummaryReducedMotion();
@@ -24120,7 +24332,8 @@ function updateDayClock(elapsedMs) {
   const active = dayClockActive();
   if (active || (gsm.is("settings") && G.contractSigned && !phoneFromMenu))
     recoverIdleEnergy(elapsedMs);
-  if (!active || blockingModalIsOpen()) return;
+  // The phone pauses the day, but energy keeps recovering while it is up.
+  if (!active || blockingModalIsOpen() || phoneVisible()) return;
   const before = Math.ceil(G.dayRemainingMs / 1000);
   G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
   const seconds = Math.ceil(G.dayRemainingMs / 1000);

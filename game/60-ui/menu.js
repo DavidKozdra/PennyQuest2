@@ -120,6 +120,23 @@ function renderMenuBackground() {
   }).join("");
 }
 
+// Spinning "3D" cube shown to the right of the title. It sits first in the
+// markup (CSS order moves it to the end) so the title words keep their
+// :last-child styling, and lives inside the h1 so it scales with the title.
+const TITLE_CUBE_HTML = `<span class="title-cube" aria-hidden="true"><span class="title-cube-spin">${[
+  "front",
+  "back",
+  "right",
+  "left",
+  "top",
+  "bottom",
+]
+  .map(
+    (face) =>
+      `<span class="title-cube-face title-cube-${face}"><b>3D</b></span>`,
+  )
+  .join("")}</span></span>`;
+
 // Per-letter spans drive the title's staggered wave animation.
 function menuTitleLetters(title) {
   let index = 0;
@@ -152,7 +169,8 @@ function renderMenu() {
     t("menu.actionsAria"),
   );
   el.querySelector("#menu-title").setAttribute("aria-label", t("menu.title"));
-  el.querySelector("#menu-title").innerHTML = menuTitleLetters(t("menu.title"));
+  el.querySelector("#menu-title").innerHTML =
+    TITLE_CUBE_HTML + menuTitleLetters(t("menu.title"));
   el.querySelector("#menu-kicker").textContent = t("menu.kicker");
   const marqueeTrack = el.querySelector("#menu-marquee-track");
   if (marqueeTrack) {

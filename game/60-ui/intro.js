@@ -76,7 +76,7 @@ const INTRO_LINES = [
   },
   {
     id: "l4",
-    text: "Two minutes a day to crack packs. I collect at the end of the week. You in?",
+    text: "Twenty seconds a day to crack packs. I collect at the end of the week. You in?",
     choices: [{ id: "yes", label: "YES, I'M IN" }],
   },
 ];

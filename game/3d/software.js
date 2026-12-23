@@ -62,10 +62,19 @@ function textureLevels(map) {
 }
 
 function paintData(material) {
-  if (paints.has(material)) return paints.get(material);
+  const previous = paints.get(material);
+  if (
+    previous &&
+    previous.map === material.map &&
+    previous.version === material.map?.version
+  )
+    return previous;
+  if (previous && material.map) textures.delete(material.map.image);
   const color = material.color.getHex();
   const map = material.map?.image;
   const paint = {
+    map: material.map,
+    version: material.map?.version,
     r: color >> 16,
     g: (color >> 8) & 255,
     b: color & 255,
@@ -222,8 +231,13 @@ export function createSoftwareRenderer(canvas) {
     writeDepth = material.depthWrite;
     cull =
       material.side === DoubleSide ? 0 : matrixWorld.determinant() < 0 ? -1 : 1;
+    const tile = object.geometry.attributes.coinTile;
     const instances = object.isInstancedMesh ? object.count : 1;
     for (let instance = 0; instance < instances; instance++) {
+      const u0 = tile?.getX(instance) || 0;
+      const v0 = tile?.getY(instance) || 0;
+      const sx = tile ? material.map.repeat.x : 1;
+      const sy = tile ? material.map.repeat.y : 1;
       let world = matrixWorld;
       if (object.isInstancedMesh) {
         object.getMatrixAt(instance, model);
@@ -247,8 +261,8 @@ export function createSoftwareRenderer(canvas) {
         v[j + 1] = (-dy * h) / 2;
         v[j + 2] = dz;
         if (uv && paint.levels) {
-          v[j + 3] = uv[t];
-          v[j + 4] = 1 - uv[t + 1];
+          v[j + 3] = (uv[t] + u0) * sx;
+          v[j + 4] = 1 - (uv[t + 1] + v0) * sy;
         }
         common &=
           (dx < -dz ? 1 : 0) |
@@ -355,7 +369,10 @@ export function createSoftwareRenderer(canvas) {
       scene.updateMatrixWorld();
       vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       depth.fill(0);
-      new Uint32Array(color.buffer).fill(0xff2a1836);
+      const bg = scene.background.getHex();
+      new Uint32Array(color.buffer).fill(
+        0xff000000 | ((bg & 0xff) << 16) | (bg & 0xff00) | (bg >> 16),
+      );
       transparent.length = glow.length = 0;
       scene.traverseVisible((object) => {
         if (object.isSprite) glow.push(object);

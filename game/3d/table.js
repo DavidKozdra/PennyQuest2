@@ -1,11 +1,13 @@
 import * as T from "three";
+import { createMint } from "./mint";
+export { pennyFace } from "./mint";
 import { createPennies } from "./pennies";
 import { forest, desk } from "./forest";
 import { raymond } from "./raymond";
 import { smooth } from "./art";
 import { createSoftwareRenderer } from "./software";
 
-export function createTable(canvas, engine, openingSeconds = 0.56) {
+function createRenderer(canvas) {
   let gl, renderer;
   try {
     gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
@@ -23,6 +25,116 @@ export function createTable(canvas, engine, openingSeconds = 0.56) {
     }
   }
   renderer ??= createSoftwareRenderer(canvas);
+  return { canvas, renderer };
+}
+
+// A single reusable close-up, rendered on demand. Dragging changes the actual
+// model and moving highlights, even when the main table is behind the phone.
+export function createLoupe() {
+  const { canvas, renderer } = createRenderer(document.createElement("canvas"));
+  if (!renderer) return null;
+  renderer.setSize(620, 620, false);
+  const scene = new T.Scene();
+  scene.background = new T.Color("#1a1222");
+  const camera = new T.PerspectiveCamera(33, 1, 0.035, 10);
+  scene.add(camera);
+  camera.position.set(0, 0, 3.92);
+  const key = new T.DirectionalLight("#fff1dc", 2.04);
+  key.position.set(-3, 5, 6);
+  const rim = new T.DirectionalLight("#ffc68e", 1.55);
+  rim.position.set(4, -1.4, 1);
+  scene.add(new T.HemisphereLight("#ffe8dc", "#daab97", 1.16), key, rim);
+  // Subdivide only the specimen under the loupe. The bulk pile stays light
+  // and software rendering uses the baked relief on its low-poly mesh.
+  const mint =
+    canvas.dataset.renderer === "webgl2"
+      ? createMint(1, 192, 80)
+      : createMint(1, 96);
+  const penny = new T.InstancedMesh(mint.geometry, mint.material, 1);
+  penny.frustumCulled = false;
+  penny.setMatrixAt(0, new T.Matrix4().makeScale(1, 0.18, 1));
+  scene.add(penny);
+  let yaw,
+    tilt,
+    drag = null,
+    anim = 0,
+    reduced = false;
+  function draw() {
+    penny.rotation.set(Math.PI / 2 + tilt, yaw, 0, "YXZ");
+    renderer.render(scene, camera);
+  }
+  function flip() {
+    cancelAnimationFrame(anim);
+    const from = yaw,
+      pitch = tilt;
+    const to = (Math.round(yaw / Math.PI) + 1) * Math.PI;
+    const start = performance.now();
+    function rotate(t) {
+      const u = reduced ? 1 : smooth(0, 340, t - start);
+      yaw = from + (to - from) * u;
+      tilt = pitch * (1 - u);
+      draw();
+      if (u < 1 && canvas.isConnected) anim = requestAnimationFrame(rotate);
+    }
+    rotate(start);
+  }
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    cancelAnimationFrame(anim);
+    drag = { x: event.clientX, y: event.clientY, tilt, yaw, moved: false };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!drag || !canvas.hasPointerCapture(event.pointerId)) return;
+    const dx = event.clientX - drag.x,
+      dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    const sensitivity = (Math.PI * 1.35) / canvas.clientWidth;
+    yaw = drag.yaw + dx * sensitivity;
+    tilt = T.MathUtils.clamp(drag.tilt + dy * sensitivity, -1.25, 1.25);
+    draw();
+  });
+  canvas.addEventListener("pointerup", (event) => {
+    if (!drag || !canvas.hasPointerCapture(event.pointerId)) return;
+    if (!drag.moved) flip();
+    drag = null;
+  });
+  canvas.addEventListener("lostpointercapture", () => {
+    drag = null;
+  });
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "button");
+  canvas.addEventListener("keydown", (event) => {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) return;
+    if (event.key === "Enter" || event.key === " ") flip();
+    else if (event.key.startsWith("Arrow")) {
+      cancelAnimationFrame(anim);
+      if (event.key === "ArrowLeft") yaw -= Math.PI / 12;
+      if (event.key === "ArrowRight") yaw += Math.PI / 12;
+      if (event.key === "ArrowUp") tilt = Math.max(-1.25, tilt - 0.16);
+      if (event.key === "ArrowDown") tilt = Math.min(1.25, tilt + 0.16);
+      draw();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  return {
+    canvas,
+    show(spec, reduceMotion) {
+      cancelAnimationFrame(anim);
+      drag = null;
+      reduced = reduceMotion;
+      yaw = -0.13;
+      tilt = -0.085;
+      mint.issue([spec], 512);
+      draw();
+    },
+  };
+}
+
+export function createTable(source, engine, openingSeconds = 0.56) {
+  const { canvas, renderer } = createRenderer(source);
   if (!renderer) return null;
   const rig = engine.Rendering3D.cameraRig;
   const rng = new engine.World.seededRng.SeededStream(72111);
@@ -47,6 +159,7 @@ export function createTable(canvas, engine, openingSeconds = 0.56) {
     height = 0,
     time = 0,
     actionTime = -0.001,
+    hasFeature = false,
     portrait = false;
   let introTime = 0,
     phoneShift = 0,
@@ -101,13 +214,25 @@ export function createTable(canvas, engine, openingSeconds = 0.56) {
     }
     time += dt;
     const t = reduceMotion ? 0 : time;
-    // The price is already credited at 1.12. Keep the settled faces in view
-    // for a beat before Raymond takes them. A new crack interrupts this part.
+    // A marked find lifts into view after settlement at 1.12. Hold only
+    // the camera and Raymond's sweep. A new crack can interrupt the pose.
+    const hold = hasFeature && !reduceMotion ? 1.5 : 0;
     if (actionTime >= 0) {
       actionTime += dt * actionRate;
-      if (actionTime > 2.56) actionTime = -0.28;
+      if (actionTime > 2.56 + hold) actionTime = -0.28;
     } else actionTime = Math.min(-0.0001, actionTime + dt * actionRate);
-    const age = reduceMotion ? (actionTime >= 0 ? 1.55 : -0.001) : actionTime;
+    const age = reduceMotion
+      ? actionTime >= 0
+        ? 1.55
+        : -0.001
+      : actionTime - Math.min(hold, Math.max(0, actionTime - 1.65));
+    const closeUp =
+      hasFeature && actionTime >= 0
+        ? reduceMotion
+          ? 1
+          : smooth(1.21, 1.72, actionTime) -
+            smooth(1.51 + hold, 1.96 + hold, actionTime)
+        : 0;
     const focus =
       age < 0 ? 0 : smooth(0.15, 0.86, age) - smooth(1.94, 2.56, age);
     introTime = atIntro ? introTime + dt : 0;
@@ -170,6 +295,8 @@ export function createTable(canvas, engine, openingSeconds = 0.56) {
       portrait,
       canCrack,
       showHands: !atMenu && !atIntro,
+      closeUp,
+      turn: reduceMotion ? -0.08 : 0.34 * Math.sin((actionTime - 2.53) * 1.9),
     });
     renderer.render(scene, camera);
   }
@@ -195,10 +322,11 @@ export function createTable(canvas, engine, openingSeconds = 0.56) {
       dragging = null;
       return tap;
     },
-    crack(coins, reduceMotion) {
+    crack(coins, reduceMotion, focusIndex = -1) {
       reset();
       actionTime = reduceMotion ? 1.26 : 0;
-      pennies.scatter(coins, portrait);
+      hasFeature = focusIndex >= 0;
+      pennies.scatter(coins, portrait, focusIndex);
     },
     clear() {
       actionTime = -0.001;

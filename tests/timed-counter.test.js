@@ -139,12 +139,23 @@ describe("first-person table", () => {
     const cash = c.G.cash;
     get("#btn-crack").click();
     expect(c.gsm.getState()).toBe("open");
+    const models = view.crack.mock.calls[0][0];
+    expect(models).toHaveLength(5);
+    c.G.openRoll.pennies.forEach((p, i) =>
+      expect(models[i]).toMatchObject({
+        id: p.id,
+        year: String(p.baseYear),
+        mint: p.mint,
+        grade: c.GRADES.findIndex((grade) => grade.name === p.grade.name),
+        copper: p.isCopper,
+        red: p.isRed,
+        marks: p.marks.map((mark) => mark.name),
+      }),
+    );
     expect(view.crack).toHaveBeenCalledWith(
-      c.G.openRoll.pennies.map((p) => ({
-        red: !!p.isRed,
-        marked: c.pennyMarkCount(p) > 0,
-      })),
+      models,
       true,
+      models.findIndex((model) => model.marks.length),
     );
     const expected = c.G.openRoll.pennies.reduce(
       (total, p) => total + c.finalPennyValue(p),
@@ -168,6 +179,97 @@ describe("first-person table", () => {
     expect(c.G.totalOpened).toBe(5);
     expect(c.G.packMastery.kozdra).toBe(1);
     expect(c.G.openRoll).toBeNull();
+  });
+  test("a saved roll keeps stacked marks and a legacy single error on the same coins across all views", () => {
+    const loupe = { canvas: document.createElement("canvas"), show: jest.fn() };
+    window.PennyTable.createLoupe = () => loupe;
+    window.PennyTable.pennyFace = jest.fn(() =>
+      document.createElement("canvas"),
+    );
+    let c = start();
+    get("#btn-crack").click();
+    const pennies = c.G.openRoll.pennies;
+    for (const p of pennies) {
+      p.marks = [];
+      p.error = c.ERRORS.at(-1);
+    }
+    Object.assign(pennies[1], {
+      marks: [c.ERRORS[0], c.ERRORS[3], c.ERRORS[7]],
+      year: "1955 DDO",
+      baseYear: 1955,
+      mint: "D",
+      grade: c.GRADES[0],
+      isRed: true,
+    });
+    pennies[3].error = c.ERRORS[5];
+    const firstId = pennies[1].id;
+    c.saveNow();
+    view.crack.mockClear();
+    c = reload();
+    get("#menu-continue").click();
+    const [models, , feature] = view.crack.mock.calls[0];
+    expect(feature).toBe(1);
+    expect(models[1]).toMatchObject({
+      id: firstId,
+      year: "1955",
+      mint: "D",
+      grade: 0,
+      variety: "DDO",
+      red: true,
+      marks: ["Double Die Obverse", "BIE Error", "Smudge Mark"],
+    });
+    expect(models[3].marks).toEqual(["Mystery Goo"]);
+    c.updateFirstPerson(200);
+    const paid = c.G.cash;
+    const time = c.G.dayRemainingMs;
+    get("#roll-result .view-marks").click();
+    expect(loupe.show).toHaveBeenLastCalledWith(models[1], true);
+    expect(get("#pd-index").textContent).toBe("1 / 2");
+    expect(
+      [...document.querySelectorAll("#pd-marks strong")].map(
+        (el) => el.textContent,
+      ),
+    ).toEqual(models[1].marks);
+    c.updateDayClock(4000);
+    expect(c.G.dayRemainingMs).toBe(time);
+    get("#pd-next").click();
+    expect(loupe.show).toHaveBeenLastCalledWith(models[3], true);
+    get("#pd-prev").click();
+    get("#pd-x").click();
+    c.updateFirstPerson(2800);
+    get("#btn-phone").click();
+    get("#phone-receipt .view-marks").click();
+    expect(loupe.show).toHaveBeenLastCalledWith(models[1], true);
+    get("#pd-x").click();
+    get('[data-tab="collection"]').click();
+    expect(document.querySelectorAll(".ccard .minted canvas")).toHaveLength(5);
+    document.querySelectorAll(".ccard")[3].click();
+    expect(loupe.show).toHaveBeenLastCalledWith(models[1], true);
+    get("#pd-x").click();
+    expect(c.G.cash).toBe(paid);
+    expect(c.G.totalOpened).toBe(5);
+  });
+  test("inspecting a penny before collecting it preserves the open pack", () => {
+    const loupe = { canvas: document.createElement("canvas"), show: jest.fn() };
+    window.PennyTable.createLoupe = () => loupe;
+    const c = start();
+    c.G.settings.inspectRolls = true;
+    get("#btn-crack").click();
+    c.updateFirstPerson(150);
+    const roll = c.G.openRoll;
+    get("#penny-face").dispatchEvent(
+      new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true }),
+    );
+    expect(loupe.show).toHaveBeenCalledWith(
+      view.crack.mock.calls[0][0][0],
+      true,
+    );
+    expect(get("#pd-next")).toBeNull();
+    get("#pd-x").click();
+    expect(c.G.openRoll).toBe(roll);
+    expect(c.G.totalOpened).toBe(0);
+    get("#btn-collect-all").click();
+    expect(c.G.totalOpened).toBe(5);
   });
   test("opening the phone mid-crack sweeps the unpaid coins and cancels the pending reveal", () => {
     const c = start();
@@ -200,11 +302,13 @@ describe("first-person table", () => {
     const gain = c.G.cash - balance;
     expect(c.G.totalOpened).toBe(855);
     const coins = view.crack.mock.calls[0][0];
-    expect(coins.slice(0, 160)).toEqual(
-      c.G.collection.slice(0, 160).map((p) => ({
-        red: !!p.isRed,
-        marked: c.pennyMarkCount(p) > 0,
-      })),
+    expect(coins).toHaveLength(160);
+    c.G.collection.slice(0, 160).forEach((p, i) =>
+      expect(coins[i]).toMatchObject({
+        id: p.id,
+        red: p.isRed,
+        marks: p.marks.map((mark) => mark.name),
+      }),
     );
     expect(get("#roll-result").hidden).toBe(true);
     c.updateFirstPerson(950);
@@ -432,16 +536,24 @@ describe("first-person table", () => {
   });
 });
 
-describe("two-minute days", () => {
-  test("only active elapsed time counts, including phone time, and zero starts the next day", () => {
+describe("twenty-second days", () => {
+  test("only table time counts, the phone pauses the clock, and zero starts the next day", () => {
     const c = start();
-    expect(c.DAY_DURATION_MS).toBe(120000);
-    expect(get("#day-clock").textContent).toBe("2:00");
-    c.updateDayClock(60001);
-    expect(get("#day-clock").textContent).toBe("1:00");
+    expect(c.DAY_DURATION_MS).toBe(20000);
+    expect(get("#day-clock").textContent).toBe("0:20");
+    c.updateDayClock(10001);
+    expect(get("#day-clock").textContent).toBe("0:10");
+    c.G.energy = 10;
     get("#btn-phone").click();
+    c.updateDayClock(5000);
     get('[data-tab="tree"]').click();
-    c.updateDayClock(59998);
+    c.updateDayClock(5000);
+    expect(c.G.dayRemainingMs).toBe(9999);
+    expect(get("#day-clock").textContent).toBe("0:10");
+    expect(c.G.energy).toBe(20);
+    c.gsm.setState("counter");
+    expect(document.body.dataset.phone).toBeUndefined();
+    c.updateDayClock(9998);
     expect(get("#day-clock").textContent).toBe("0:01");
     expect(c.G.day).toBe(1);
     c.gsm.setState("settings");
@@ -455,15 +567,15 @@ describe("two-minute days", () => {
     c.updateDayClock(1);
     expect(c.G.day).toBe(2);
     expect(c.G.energy).toBe(c.currentEnergyMax());
-    expect(c.G.dayRemainingMs).toBe(120000);
-    expect(get("#day-clock").textContent).toBe("2:00");
+    expect(c.G.dayRemainingMs).toBe(20000);
+    expect(get("#day-clock").textContent).toBe("0:20");
   });
   test("saved timer and selected pack round trip, legacy saves get a full day", () => {
     const c = start();
-    c.updateDayClock(41231);
+    c.updateDayClock(6231);
     c.saveNow();
     const restored = reload();
-    expect(restored.G.dayRemainingMs).toBe(78769);
+    expect(restored.G.dayRemainingMs).toBe(13769);
     get("#menu-continue").click();
     expect(get("#pack-name").textContent).toBe("KOZDRA PACK");
     const old = bootGame({
@@ -471,7 +583,7 @@ describe("two-minute days", () => {
         [saveKey]: JSON.stringify({ day: 3, week: 2, cash: 350 }),
       },
     });
-    expect(old.G.dayRemainingMs).toBe(120000);
+    expect(old.G.dayRemainingMs).toBe(20000);
   });
   test("a single skip even at full energy pays only whole pennies on closing cash", () => {
     const c = start();
@@ -483,7 +595,7 @@ describe("two-minute days", () => {
     get("#btn-end-day").click();
     expect(c.G.cash).toBe(208);
     expect(c.G.day).toBe(3);
-    c.updateDayClock(120000);
+    c.updateDayClock(20000);
     expect(c.G.cash).toBe(218);
     expect(c.G.day).toBe(4);
   });
@@ -501,7 +613,7 @@ describe("two-minute days", () => {
         c.G.cash +
         roll.pennies.slice(1).reduce((n, p) => n + c.finalPennyValue(p), 0);
       if (how === "skip") get("#btn-end-day").click();
-      else c.updateDayClock(120000);
+      else c.updateDayClock(20000);
       expect(c.G.totalOpened).toBe(5);
       expect(c.G.cash).toBe(balance + Math.floor(balance * 0.05));
       expect(c.G.openRoll).toBeNull();

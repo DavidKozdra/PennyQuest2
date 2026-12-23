@@ -119,8 +119,8 @@ const TUTORIAL_STEPS = [
     targetName: "the phone",
   },
   {
-    title: `${icon("pack")} TWO MINUTES A DAY`,
-    body: `Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Recover <b>1${icon("energy")} per second</b> between packs, even on your phone. The clock collects your roll at zero. Use <b>SKIP DAY</b> to finish early.`,
+    title: `${icon("pack")} TWENTY SECONDS A DAY`,
+    body: `Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Recover <b>1${icon("energy")} per second</b> between packs, even on your phone. The clock pauses while your phone is out and collects your roll at zero. Use <b>SKIP DAY</b> to finish early.`,
     target: "#hud-energy",
     targetName: "the energy meter",
   },

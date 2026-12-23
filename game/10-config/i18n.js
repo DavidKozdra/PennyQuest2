@@ -5781,6 +5781,11 @@ Object.assign(STRINGS.en, {
     `${count} ${count === 1 ? "notification" : "notifications"}`,
   "hud.look":
     "Drag or use WASD to look around. Tap the roll or press Space to crack it. Q / E switch packs. B buys the selected pack.",
+  "penny.inspect": "Inspect penny",
+  "penny.rotate": "Drag to turn · Tap to flip",
+  "penny.previous": "Previous penny",
+  "penny.next": "Next penny",
+  "penny.close": "Close",
   "hud.inspect": "Inspect every penny",
   "hud.inspectHint":
     "Choose marks and keep coins one at a time instead of collecting a roll automatically.",
@@ -5811,6 +5816,11 @@ Object.assign(STRINGS.es, {
     `${count} ${count === 1 ? "notificación" : "notificaciones"}`,
   "hud.look":
     "Arrastra o usa WASD para mirar. Toca el rollo o pulsa Espacio para abrirlo. Q / E cambian el paquete. B compra.",
+  "penny.inspect": "Examinar centavo",
+  "penny.rotate": "Arrastra para girar · Toca para voltear",
+  "penny.previous": "Centavo anterior",
+  "penny.next": "Centavo siguiente",
+  "penny.close": "Cerrar",
   "hud.inspect": "Inspeccionar cada centavo",
   "hud.inspectHint":
     "Elige marcas y guarda monedas de una en una en vez de recoger el rollo automáticamente.",
@@ -5841,6 +5851,11 @@ Object.assign(STRINGS.fr, {
   "hud.alerts": ({ count }) => `${count} notification${count === 1 ? "" : "s"}`,
   "hud.look":
     "Glissez ou utilisez WASD pour regarder. Touchez le rouleau ou appuyez sur Espace pour l’ouvrir. Q / E changent le pack. B pour acheter.",
+  "penny.inspect": "Examiner la pièce",
+  "penny.rotate": "Faites glisser pour tourner · Touchez pour retourner",
+  "penny.previous": "Pièce précédente",
+  "penny.next": "Pièce suivante",
+  "penny.close": "Fermer",
   "hud.inspect": "Examiner chaque pièce",
   "hud.inspectHint":
     "Choisissez les marques et gardez les pièces une par une au lieu de ramasser le rouleau automatiquement.",
@@ -5872,6 +5887,11 @@ Object.assign(STRINGS.de, {
     `${count} ${count === 1 ? "Mitteilung" : "Mitteilungen"}`,
   "hud.look":
     "Ziehen oder WASD zum Umsehen. Antippen oder Leertaste zum Öffnen. Q / E wechseln das Pack. B zum Kaufen.",
+  "penny.inspect": "Cent ansehen",
+  "penny.rotate": "Ziehen zum Drehen · Tippen zum Wenden",
+  "penny.previous": "Vorherige Münze",
+  "penny.next": "Nächste Münze",
+  "penny.close": "Schließen",
   "hud.inspect": "Jeden Cent prüfen",
   "hud.inspectHint":
     "Wähle Marken und behalte einzelne Münzen, statt die ganze Rolle automatisch einzusammeln.",
@@ -5901,6 +5921,11 @@ Object.assign(STRINGS.ja, {
   "hud.alerts": ({ count }) => `通知 ${count} 件`,
   "hud.look":
     "ドラッグかWASDで見回す。タップかスペースで開封。Q / Eでパック変更、Bで購入。",
+  "penny.inspect": "硬貨を調べる",
+  "penny.rotate": "ドラッグで回転 · タップで裏返す",
+  "penny.previous": "前の硬貨",
+  "penny.next": "次の硬貨",
+  "penny.close": "閉じる",
   "hud.inspect": "1枚ずつ調べる",
   "hud.inspectHint":
     "自動でロールを回収せず、マークを選んで1枚ずつ保管します。",
@@ -5931,6 +5956,11 @@ Object.assign(PT_STRINGS, {
     `${count} ${count === 1 ? "notificação" : "notificações"}`,
   "hud.look":
     "Arraste ou use WASD para olhar. Toque no rolo ou pressione Espaço para abrir. Q / E trocam o pacote. B compra.",
+  "penny.inspect": "Examinar centavo",
+  "penny.rotate": "Arraste para girar · Toque para virar",
+  "penny.previous": "Centavo anterior",
+  "penny.next": "Próximo centavo",
+  "penny.close": "Fechar",
   "hud.inspect": "Examinar cada centavo",
   "hud.inspectHint":
     "Escolha marcas e guarde cada moeda em vez de coletar o rolo automaticamente.",
@@ -5960,6 +5990,11 @@ Object.assign(ZH_STRINGS, {
   "hud.recovery": "不开包时每秒恢复 1 点能量。",
   "hud.alerts": ({ count }) => `${count} 条通知`,
   "hud.look": "拖动或用 WASD 环顾。点按或按空格键开包。Q / E 切换，B 购买。",
+  "penny.inspect": "查看硬币",
+  "penny.rotate": "拖动旋转 · 轻触翻面",
+  "penny.previous": "上一枚硬币",
+  "penny.next": "下一枚硬币",
+  "penny.close": "关闭",
   "hud.inspect": "逐枚查看",
   "hud.inspectHint": "选择标记，逐枚收集硬币，关闭自动整卷收取。",
   "counter.skip": "跳过今天",
@@ -5987,6 +6022,11 @@ Object.assign(KO_STRINGS, {
   "hud.alerts": ({ count }) => `알림 ${count}개`,
   "hud.look":
     "드래그 또는 WASD로 둘러보고 탭이나 스페이스로 개봉하세요. Q / E로 팩을 바꾸고 B로 구매합니다.",
+  "penny.inspect": "동전 살펴보기",
+  "penny.rotate": "드래그하여 회전 · 탭하여 뒤집기",
+  "penny.previous": "이전 동전",
+  "penny.next": "다음 동전",
+  "penny.close": "닫기",
   "hud.inspect": "페니 하나씩 살피기",
   "hud.inspectHint":
     "롤 전체를 자동으로 수집하는 대신 마크를 고르고 동전을 하나씩 보관합니다.",

@@ -1,8 +1,14 @@
-# Raymond's Penny Quest
+# Raymond's Penny Quest 3D
 
-Raymond has an offer. Spend two minutes a day cracking penny rolls at his table, sell
-him the copper, and try to make his weekly quota. Collect key dates, marks, and rare
-red pennies as you build up a crew and a coin business.
+![The Penny Quest title screen with a spinning 3D cube beside the logo](docs/screenshots/title.jpg)
+
+Raymond has an offer. Sit across from him at his table in full 3D, spend twenty seconds
+a day cracking penny rolls, sell him the copper, and try to make his weekly quota.
+Collect key dates, marks, and rare red pennies as you build up a crew and a coin business.
+
+The whole game is a first-person 3D scene: Raymond, the table, the lantern, the copper
+stacks and every penny you crack are real 3D models rendered with Three.js. You look
+around the table, break rolls in your own hands and watch the coins land on the felt.
 
 ![A taped Kozdra roll held across the table from Raymond](docs/screenshots/first-person.jpg)
 
@@ -19,7 +25,8 @@ red pennies as you build up a crew and a coin business.
 | Open the Pack Tree | P, then select Tree | Tap the MP star |
 | Finish today | Tab to Skip Day and press Enter | Tap the red Skip Day button |
 
-A roll cracks in **0.56 seconds**. The camera follows the pennies onto the felt,
+A roll cracks in **0.56 seconds**. Your hands snap it in half, the pennies spill across
+the table and the camera follows them onto the felt,
 where a gold rim identifies a marked find. The payout shows the total sale price,
 the number of pennies and marks, and the MP you earned. Turn on **Inspect every penny**
 in the phone’s Settings to choose marks and keep coins individually inside the phone.
@@ -29,7 +36,7 @@ lower resolution.
 
 | Cracking a roll | The five pennies and their total |
 | --- | --- |
-| ![A 3D roll breaking open](docs/screenshots/opening.jpg) | ![The payout and MP on the table](docs/screenshots/payout.jpg) |
+| ![A Kozdra roll snapping in half as its pennies fly toward Raymond](docs/screenshots/opening.jpg) | ![Five pennies on the felt with the sale total and MP earned](docs/screenshots/payout.jpg) |
 
 ## Running the game
 
@@ -57,8 +64,8 @@ the Tree app and software rendering in an offline Chromium session.
 - **Counter** — A Kozdra pack costs 5¢ for five pennies held together with duct tape.
   A Copper Gold roll contains 50. Smaller rolls have better ordinary mark odds per penny.
   Special packs can also have their own guaranteed finds.
-- **Two-minute days** — The countdown runs during play and while browsing phone apps.
-  Settings, blocking dialogs and hidden tabs pause the clock. At zero or on **Skip Day**,
+- **Twenty-second days** — The countdown runs while you are at the table. Opening the
+  phone, Settings, blocking dialogs and hidden tabs pause the clock. At zero or on **Skip Day**,
   any unpaid pennies in the open roll are collected before the day closes.
 - **Energy** — Regain 1 energy per second between rolls, up to your current cap.
   Short breaks add up. Browsing the phone lets you recharge. If you run out, the

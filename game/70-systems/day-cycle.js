@@ -490,7 +490,8 @@ function updateDayClock(elapsedMs) {
   const active = dayClockActive();
   if (active || (gsm.is("settings") && G.contractSigned && !phoneFromMenu))
     recoverIdleEnergy(elapsedMs);
-  if (!active || blockingModalIsOpen()) return;
+  // The phone pauses the day, but energy keeps recovering while it is up.
+  if (!active || blockingModalIsOpen() || phoneVisible()) return;
   const before = Math.ceil(G.dayRemainingMs / 1000);
   G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
   const seconds = Math.ceil(G.dayRemainingMs / 1000);

@@ -11,79 +11,7 @@ import {
   tau,
 } from "./art";
 
-function mint() {
-  // A single atlas covers both embossed faces and the reeded edge. This keeps
-  // a hundred spinning pennies down to one instanced draw call.
-  const map = texture(512, 512, (c, w, h) => {
-    const metal = c.createLinearGradient(0, 0, w, h);
-    for (const [p, color] of [
-      [0, "#ffca77"],
-      [0.2, "#fb9941"],
-      [0.48, "#c75020"],
-      [0.75, "#ffc170"],
-      [1, "#c64a13"],
-    ])
-      metal.addColorStop(p, color);
-    c.fillStyle = metal;
-    c.fillRect(0, 0, w, h);
-    for (const [r, color, width] of [
-      [245, "#6e270f", 11],
-      [239, "#ffdb8a", 10],
-      [211, "#7e2410", 4],
-      [207, "#ffe197", 4],
-    ]) {
-      c.strokeStyle = color;
-      c.lineWidth = width;
-      c.beginPath();
-      c.arc(256, 256, r, 0, tau);
-      c.stroke();
-    }
-    c.textAlign = "center";
-    c.font = "bold 260px Georgia,serif";
-    for (const [n, color] of [
-      [9, "#792d16"],
-      [-5, "#ffdd89"],
-      [0, "#e08035"],
-    ]) {
-      c.fillStyle = color;
-      c.fillText("1¢", 256, 329 + n);
-    }
-    c.fillStyle = "#8e3216";
-    c.font = "bold 38px monospace";
-    c.fillText("COPPER", 256, 139);
-    c.fillText("★  ★  ★", 256, 393);
-    for (let i = 0; i < 64; i++) {
-      c.fillRect(
-        256 + 223 * Math.cos((tau * i) / 64) - 3,
-        256 + 223 * Math.sin((tau * i) / 64) - 3,
-        6,
-        6,
-      );
-    }
-    for (let i = 0; i < 128; i++) {
-      c.fillStyle = i % 2 ? "#ee8a3c" : "#9e361b";
-      c.fillRect(i * 4, 0, 4, 10);
-    }
-  });
-  const geo = new T.CylinderGeometry(1, 1, 1, 36);
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    if (Math.abs(geo.attributes.normal.getY(i)) < 0.5) uv.setY(i, 0.99);
-    else
-      uv.setXY(
-        i,
-        0.5 + (uv.getX(i) - 0.5) * 0.95,
-        0.5 + (uv.getY(i) - 0.5) * 0.95,
-      );
-  }
-  geo.clearGroups();
-  const mat = new T.MeshPhongMaterial({
-    map,
-    shininess: 29,
-    specular: 0x77442a,
-  });
-  return { geo, mat };
-}
+import { createMint } from "./mint";
 
 function hand(parent, side) {
   // Each pose is a right hand in local space. The left mirrors at the wrist.
@@ -179,7 +107,9 @@ function buttonLegend(label) {
 }
 
 export function createPennies(scene, camera, random) {
-  const { geo, mat } = mint();
+  const changeMint = createMint(100);
+  changeMint.issue();
+  const { geometry: geo, material: mat } = changeMint;
   const model = new T.Object3D();
   // The piles along the rails are static. Draw the coins as one mesh.
   const piles = [
@@ -268,21 +198,18 @@ export function createPennies(scene, camera, random) {
   inscription.rotation.x = -Math.PI / 2;
   // A single pack always gets one model per penny. Large automatic presses
   // use a bounded pile while the gameplay ledger still settles every penny.
-  const pool = new T.InstancedMesh(geo, mat, 160);
+  const mint = createMint(160);
+  const pool = new T.InstancedMesh(mint.geometry, mint.material, 160);
   pool.frustumCulled = false;
   scene.add(pool);
-  // The raised gold rim is on the obverse. It turns with the actual marked
-  // penny, even if that penny also has the special red finish.
-  const ring = new T.RingGeometry(0.874, 0.961, 36);
-  ring.rotateX(-Math.PI / 2);
-  ring.translate(0, 0.52, 0);
-  const marks = new T.InstancedMesh(
-    ring,
-    new T.MeshBasicMaterial({ color: "#ffed78" }),
-    pool.instanceMatrix.count,
-  );
-  marks.frustumCulled = false;
-  scene.add(marks);
+  // Give the close-up its own higher resolution even for a 160-coin batch.
+  // It replaces the selected instance in the pile for the entire flight.
+  const detail = createMint(1, 64);
+  const featured = new T.InstancedMesh(detail.geometry, detail.material, 1);
+  featured.frustumCulled = false;
+  scene.add(featured);
+  const target = new T.Object3D();
+  let featureIndex = -1;
   const shadow = shade(scene, 0, 0, 0, 0.32, 0.32, 0.55);
   shadow.removeFromParent();
   const shadows = new T.InstancedMesh(
@@ -292,8 +219,6 @@ export function createPennies(scene, camera, random) {
   );
   shadows.frustumCulled = false;
   scene.add(shadows);
-  const copper = new T.Color("#ffffff"),
-    red = new T.Color("#ff3527");
   let toss = [],
     currentKey = "",
     halfLength = 0;
@@ -323,8 +248,11 @@ export function createPennies(scene, camera, random) {
     stack.computeBoundingSphere();
   };
 
-  function scatter(coins, portrait) {
+  function scatter(coins, portrait, focusIndex) {
     const visible = Math.min(coins.length, pool.instanceMatrix.count);
+    featureIndex = focusIndex >= 0 && focusIndex < visible ? focusIndex : -1;
+    mint.issue(coins.slice(0, visible));
+    if (featureIndex >= 0) detail.issue([coins[featureIndex]], 320);
     const perLayer = portrait ? 17 : 37;
     const spots = Math.min(perLayer, visible);
     // A golden-angle spiral gives each resting coin a stable place on the
@@ -340,8 +268,6 @@ export function createPennies(scene, camera, random) {
         y: 0.042 + layer * 0.034,
         duration: 0.49 + random() * 0.14,
         spin: random() * tau,
-        red: coins[i].red,
-        marked: coins[i].marked,
         delay: (i / visible) * 0.18,
       };
     });
@@ -349,12 +275,12 @@ export function createPennies(scene, camera, random) {
 
   // Ballistic release followed by two damped bounces, friction, and a
   // short wobble about the rim. Final radii keep the pile inside the mat.
-  function flight(t, automated) {
+  function flight(t, automated, closeUp, turn) {
     const g = 11,
       startY = automated ? 0.46 : 1.17,
       startZ = automated ? 0.45 : 1.19;
     pool.count = 0;
-    marks.count = 0;
+    featured.count = 0;
     shadows.count = 0;
     for (let i = 0; i < toss.length; i++) {
       const p = toss[i];
@@ -391,28 +317,52 @@ export function createPennies(scene, camera, random) {
         z,
       );
       model.rotation.set(tilt, p.spin + u * tau, 0.47 * tilt);
-      model.scale.set(0.105, 0.034, 0.105);
+      model.scale.set(0.105, 0.027, 0.105);
+      const rise = i === featureIndex ? closeUp : 0;
+      if (rise) {
+        target.position
+          .set(0, 0.041, -0.6)
+          .applyQuaternion(camera.quaternion)
+          .add(camera.position);
+        target.rotation.set(Math.PI / 2 - 0.075, turn, -0.04, "YXZ");
+        target.quaternion.premultiply(camera.quaternion);
+        model.position.lerp(target.position, rise);
+        model.quaternion.slerp(target.quaternion, rise);
+      }
       model.updateMatrix();
-      pool.setMatrixAt(pool.count, model.matrix);
-      pool.setColorAt(pool.count++, p.red ? red : copper);
-      if (p.marked) marks.setMatrixAt(marks.count++, model.matrix);
-      if (p.y < 0.07 && lift < 0.84) {
+      if (i === featureIndex) {
+        featured.setMatrixAt(featured.count++, model.matrix);
+      } else {
+        pool.setMatrixAt(pool.count, model.matrix);
+        mint.locate(pool.count++, i);
+      }
+      if (p.y < 0.07 && lift < 0.84 && rise < 0.9) {
         model.position.set(x, 0.023, z);
         model.rotation.set(-Math.PI / 2, 0, 0);
-        model.scale.setScalar(1 - lift);
+        model.scale.setScalar((1 - lift) * (1 - rise));
         model.updateMatrix();
         shadows.setMatrixAt(shadows.count++, model.matrix);
       }
     }
     pool.instanceMatrix.needsUpdate = true;
-    marks.instanceMatrix.needsUpdate = true;
+    if (featured.count) featured.instanceMatrix.needsUpdate = true;
+    pool.geometry.attributes.coinTile.needsUpdate = true;
     shadows.instanceMatrix.needsUpdate = true;
-    if (pool.instanceColor) pool.instanceColor.needsUpdate = true;
   }
 
   return {
     scatter,
-    update({ time, age, pack, powered, portrait, canCrack, showHands }) {
+    update({
+      time,
+      age,
+      pack,
+      powered,
+      portrait,
+      canCrack,
+      showHands,
+      closeUp,
+      turn,
+    }) {
       setPack(pack);
       const cracking = age >= 0;
       const split = smooth(0.17, 0.51, age);
@@ -473,8 +423,11 @@ export function createPennies(scene, camera, random) {
         );
         half.rotation.z = -Math.PI / 2 + side * split * 0.5;
       }
-      marks.visible = shadows.visible = pool.visible = cracking && age >= 0.2;
-      if (pool.visible) flight(age - 0.2, powered);
+      featured.visible =
+        shadows.visible =
+        pool.visible =
+          cracking && age >= 0.2;
+      if (pool.visible) flight(age - 0.2, powered, closeUp, turn);
     },
   };
 }

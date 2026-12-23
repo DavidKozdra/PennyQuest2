@@ -122,6 +122,8 @@ screensCtl.registerScreen("open", {
       requestEndDay();
     });
     attachTilt(s.el.querySelector("#pcard"));
+    const face = s.el.querySelector("#penny-face");
+    enablePennyDetail(face, () => showPennyDetail(G.current));
     return s;
   },
   show() {
@@ -482,11 +484,15 @@ function renderCurrentPenny() {
   });
   chip.style.background = `linear-gradient(135deg, ${chipPack.colors[0]}, ${chipPack.colors[1]})`;
   const face = el.querySelector("#penny-face");
-  face.innerHTML = `<div style="transform:rotate(-8deg);">
+  face.setAttribute("aria-label", t("penny.inspect") + " · " + p.year);
+  face.title = t("penny.inspect");
+  if (!showPennyFace(face, p, 176)) {
+    face.innerHTML = `<div style="transform:rotate(-8deg);">
         <div>${escapeHtml(p.year)}</div>
         <div style="font-size:1rem;margin-top:0.25rem;">${escapeHtml(p.mint || "•")}</div>
         <div style="font-size:0.4375rem;margin-top:0.375rem;opacity:.8;">${escapeHtml(t("open.oneCent"))}</div>
       </div>`;
+  }
   face.style.animation = "none";
   void face.offsetWidth;
   face.style.animation =

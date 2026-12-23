@@ -284,18 +284,38 @@ function handleFieldKey(event) {
   else if (event.code === "KeyE") pressTableButton("pack-next");
   else if (event.code === "KeyB") pressTableButton("btn-buy-pack");
   else if (event.target.tagName === "SELECT") return false;
-  else if (event.code === "Space") pressTableButton("btn-crack");
-  else if (!tableView?.key(event.code, true)) return false;
+  else if (event.code === "Space") {
+    if (event.target.matches?.(".view-marks")) return false;
+    pressTableButton("btn-crack");
+  } else if (!tableView?.key(event.code, true)) return false;
   event.preventDefault();
   return true;
 }
 
-function scatterTableCoins(pennies, reduced) {
-  const coins = pennies.map((p) => ({
+// Pass a snapshot of just the physical features to the renderer. The mark
+// names are stable across locales and include the legacy single-error field.
+function pennyModel(p) {
+  const grade = GRADES.findIndex((g) => g.name === p.grade?.name);
+  const label = String(p.year);
+  const variety = label.split(" ").slice(1).join(" ");
+  // A named issue can specify a different mint from a pack's default.
+  const mint = label.match(/^\d{4}-([DS])\b/)?.[1] || p.mint || "";
+  return {
+    id: p.id,
+    year: String(p.baseYear || parseInt(p.year, 10) || ""),
+    variety,
+    mint: variety === "No D" ? "" : mint,
+    grade: grade < 0 ? 2 : grade,
+    copper: !!p.isCopper,
     red: !!p.isRed,
-    marked: pennyMarkCount(p) > 0,
-  }));
-  tableView.crack(coins, reduced);
+    marks: markNames(p),
+  };
+}
+
+function scatterTableCoins(pennies, reduced) {
+  const coins = pennies.slice(0, 160).map(pennyModel);
+  const focusIndex = coins.findIndex((coin) => coin.marks.length > 0);
+  tableView.crack(coins, reduced, focusIndex);
   if (!reduced) play("spill");
 }
 
@@ -323,7 +343,7 @@ function resetTable() {
     phone.querySelector("#phone-contracts").removeAttribute("data-ready");
 }
 function renderReceipt() {
-  const { total, count, errors, mp } = lastReceipt;
+  const { total, count, errors, mp, finds } = lastReceipt;
   lastReceipt.language = G.settings.language;
   const result = document.getElementById("roll-result");
   result.innerHTML = `<b${total < 0 ? ' class="loss"' : ""}>${total > 0 ? "+" : ""}${fmt$(total)}</b>
@@ -334,9 +354,30 @@ function renderReceipt() {
   const receipt = phone.querySelector("#phone-receipt");
   receipt.innerHTML = result.innerHTML;
   receipt.hidden = false;
+  if (finds.length) {
+    for (const host of [result, receipt]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "view-marks";
+      const names = markDisplayNames(finds[0]);
+      const label = names.join(" · ");
+      button.title = label;
+      button.innerHTML =
+        `<svg viewBox="0 0 20 20" width="17" height="17" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5M5 8q0-2 2-3"/>
+      </svg>` +
+        escapeHtml(names[0]) +
+        (names.length > 1 ? " +" + (names.length - 1) : "") +
+        " ›";
+      button.setAttribute("aria-label", t("penny.inspect") + " · " + label);
+      button.addEventListener("click", () => showPennyDetail(finds[0], finds));
+      host.append(button);
+    }
+  }
 }
-function showTableResult({ total, count, errors, mp }, batch = false) {
-  lastReceipt = { total, count, errors, mp, unread: true };
+function showTableResult({ total, count, errors, mp, pennies }, batch = false) {
+  const finds = pennies.filter((p) => pennyMarkCount(p) > 0);
+  lastReceipt = { total, count, errors, mp, finds, unread: true };
   renderReceipt();
   updatePhoneBadge();
   const reduced = rollSummaryReducedMotion();

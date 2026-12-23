@@ -265,6 +265,7 @@ function finishRoll(showSummary = true, options = {}) {
     if (!showSummary) play("win");
     showTableResult({
       ...computeBreakdown(roll.collected),
+      pennies: roll.collected,
       mp: (roll.masteryEarned || 0) + extraMP,
     });
     if (showSummary && inspecting) {
@@ -666,6 +667,7 @@ function settlePackBatch(entries, powered) {
       {
         total,
         count: pennyCount,
+        pennies: batch.collected,
         errors: G.weekStats.errors - beforeErrors,
         mp: G.packMasteryPoints - beforeMP,
       },

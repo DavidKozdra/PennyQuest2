@@ -1936,6 +1936,75 @@ body[data-state="menu"] .tabrow {
   white-space: nowrap;
   animation: brandLetterWave 2.6s ease-in-out infinite;
 }
+.title-cube {
+  order: 1;
+  flex: none;
+  align-self: center;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-left: 0.15em;
+  font-size: 1.05em;
+  letter-spacing: 0;
+  text-shadow: none;
+  perspective: 5em;
+}
+.title-cube-spin {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: titleCubeSpin 6s linear infinite;
+}
+.title-cube-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  background: linear-gradient(145deg, #e09a52, #9a4517 62%, #74300f);
+  border: 0.06em solid #1a0f08;
+  box-shadow: inset 0 0 0 0.04em #ffcb5e80;
+  backface-visibility: hidden;
+}
+.title-cube-face b {
+  font-size: 0.34em;
+  font-weight: normal;
+  line-height: 1;
+  color: #fff4cf;
+  text-shadow: 0.12em 0.12em 0 #1a0f08;
+}
+.title-cube-front {
+  transform: translateZ(0.5em);
+}
+.title-cube-back {
+  transform: rotateY(180deg) translateZ(0.5em);
+}
+.title-cube-right {
+  transform: rotateY(90deg) translateZ(0.5em);
+}
+.title-cube-left {
+  transform: rotateY(-90deg) translateZ(0.5em);
+}
+.title-cube-top {
+  transform: rotateX(90deg) translateZ(0.5em);
+}
+.title-cube-bottom {
+  transform: rotateX(-90deg) translateZ(0.5em);
+}
+@keyframes titleCubeSpin {
+  from {
+    transform: rotateX(-22deg) rotateY(0deg);
+  }
+  to {
+    transform: rotateX(-22deg) rotateY(360deg);
+  }
+}
+body.reduce-motion .title-cube-spin {
+  animation: none;
+  transform: rotateX(-22deg) rotateY(-32deg);
+}
 .main-menu-actions {
   display: flex;
   justify-content: center;
@@ -6131,7 +6200,7 @@ footer {
   .tabrow:empty {
     display: none;
   }
-  footer {
+  .app > footer {
     display: none;
   }
   .tabrow button {
