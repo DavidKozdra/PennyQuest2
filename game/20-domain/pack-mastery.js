@@ -284,7 +284,9 @@ function buyPackMasteryUpgrade(key) {
   if (key === "redGoalRisk") G.weeklyGoal = calculateCurrentWeeklyGoal();
   play("buy");
   if (redCost > 0) moneyBurst();
-  toast(`${def.name} ${def.max ? "unlocked" : `stack ${level + 1}`}.`);
+  toast(
+    `${t(`mastery.up.${key}.name`)} ${def.max === 1 ? t("tree.unlocked") : `${level + 1}${def.max ? "/" + def.max : ""}`}`,
+  );
   scheduleSave();
   refreshAll();
 }

@@ -451,13 +451,20 @@ function cyclePack(dir) {
   const avail = availablePacks();
   const i = Math.max(0, avail.indexOf(selPack));
   selPack = avail[(i + dir + avail.length) % avail.length];
+  scheduleSave();
   play("pop");
   renderCounter();
 }
 
-function buyPack(key) {
+function packBuySizes(key) {
+  if (key === "red" || packSampleOffered(key) || packBuyingLocked()) return [1];
+  return POCKET_SIZES.slice(0, packMasteryUpgradeLevel("guiltyPockets") + 1);
+}
+
+function buyPack(key, quantity = 1) {
+  if (!packBuySizes(key).includes(quantity)) return;
   const pk = PACKS[key];
-  const cost = pk ? packCost(key) : 0;
+  const cost = pk ? packCost(key) * quantity : 0;
   const sample = pk && packSampleOffered(key);
   if (!pk || (!packUnlocked(key) && !sample)) {
     toast(
@@ -499,7 +506,7 @@ function buyPack(key) {
     if (G.cash < cost) return;
     G.cash -= cost;
   }
-  G.packs[key] = (G.packs[key] || 0) + 1;
+  G.packs[key] = (G.packs[key] || 0) + quantity;
   if (key === "red") G.redPackLastBought = { week: G.week, day: G.day };
   play("buy");
   moneyBurst();
@@ -528,7 +535,6 @@ function consumePack(key) {
 
 function openPackBatch(packKey, requested) {
   const key = PACKS[packKey] ? packKey : "standard";
-  const pk = PACKS[key];
   if (G.openRoll && G.openRoll.phase !== "done") return 0;
   const count = Math.max(
     0,
@@ -539,27 +545,79 @@ function openPackBatch(packKey, requested) {
     ),
   );
   if (!count) return 0;
+  return settlePackBatch([[key, count]], false);
+}
+
+// Allocate from a snapshot. A 20% press rounds once for the whole inventory,
+// and neither a saved wrapper nor a rank-up gift joins this press again.
+function redButtonPlan(firstKey = selPack) {
+  const all = packMasteryUpgradeHas("biggerRedButton");
+  const stored = Object.keys(PACKS).reduce(
+    (n, key) => n + (G.packs[key] || 0),
+    0,
+  );
+  const count = all ? stored : Math.ceil(stored / 5);
+  const entries = [];
+  let left = count;
+  for (const key of new Set([firstKey, ...Object.keys(PACKS)])) {
+    const take = Math.min(left, G.packs[key] || 0);
+    if (take > 0) entries.push([key, take]);
+    left -= take;
+    if (!left) break;
+  }
+  return { all, stored, count, entries };
+}
+
+function redButtonUnlocked() {
+  return (
+    packMasteryUpgradeHas("bigRedButton") ||
+    packMasteryUpgradeHas("biggerRedButton")
+  );
+}
+
+function crackStoredPacks() {
+  if (!redButtonUnlocked() || G.openRoll) return 0;
+  const plan = redButtonPlan();
+  if (!plan.count) return 0;
+  play("crack");
+  if (!tableView) copperExplosion(document.querySelector("#counter-sprite"));
+  return settlePackBatch(plan.entries, true);
+}
+
+function settlePackBatch(entries, powered) {
   let total = 0;
   let saved = 0;
+  let count = 0;
   const batch = { collected: [], setDeltas: [], red: 0, pipes: 0 };
-  batch.packKey = key;
-  batch.packCollectedCount = 0;
   const masteryGifts = {};
+  const beforeMP = G.packMasteryPoints;
+  const beforeErrors = G.weekStats.errors;
+  let pennyCount = 0;
   G.stats = normalizeStats(G.stats);
-  for (let opened = 0; opened < count; opened += 1) {
-    batch.packCollectedCount = 0;
-    G.energy = normalizeEnergy(G.energy - energySpent(packEnergyCost(key)));
-    maybeAutoCoffee(`pack ${PACKS[key].name}`);
-    if (consumePack(key)) saved += 1;
-    G.weekStats.rolls += 1;
-    G.stats = normalizeStats(G.stats);
+  for (const [key, amount] of entries) {
+    batch.packKey = key;
+    count += amount;
     G.stats.packTypesOpenedThisRun[key] = true;
-    if (recordPackOpen(key, false))
-      masteryGifts[key] = (masteryGifts[key] || 0) + 1;
-    const seed = rollRng.int(1, 2 ** 31 - 1);
-    const pennies = generateRoll(seed, G.upgrades, key);
-    applyPrincessDollarAuto(pennies, seed);
-    for (const penny of pennies) total += collectPenny(penny, batch).value;
+    for (let opened = 0; opened < amount; opened += 1) {
+      batch.packCollectedCount = 0;
+      if (!powered) {
+        G.energy = normalizeEnergy(G.energy - energySpent(packEnergyCost(key)));
+        maybeAutoCoffee(`pack ${PACKS[key].name}`);
+      }
+      if (consumePack(key)) saved += 1;
+      G.weekStats.rolls += 1;
+      if (recordPackOpen(key, false))
+        masteryGifts[key] = (masteryGifts[key] || 0) + 1;
+      const seed = rollRng.int(1, 2 ** 31 - 1);
+      const pennies = generateRoll(seed, G.upgrades, key);
+      applyPrincessDollarAuto(pennies, seed);
+      pennyCount += pennies.length;
+      for (const penny of pennies) total += collectPenny(penny, batch).value;
+      // Keep the eventual spread below the engine's argument limit even
+      // when a large stockpile contains thousands of full rolls.
+      if (batch.collected.length >= 2 * COLLECTION_MAX)
+        batch.collected = batch.collected.slice(-COLLECTION_MAX);
+    }
   }
   // Apply collection-wide work once per batch. Reversing preserves the same
   // newest-first order produced by repeated unshift calls in manual opening.
@@ -571,6 +629,7 @@ function openPackBatch(packKey, requested) {
   checkAchievements(true);
   play("win");
   const finds = [
+    powered ? `${masteryStar()} +${G.packMasteryPoints - beforeMP} MP` : "",
     batch.red ? `${icon("redpenny2")} ${batch.red}` : "",
     batch.pipes ? `${icon("pipe")} ${batch.pipes}` : "",
     saved ? `${icon("pack")} ${saved} saved` : "",
@@ -580,10 +639,28 @@ function openPackBatch(packKey, requested) {
   const masteryGiftLabel = Object.entries(masteryGifts)
     .map(([giftKey, amount]) => `${escapeHtml(PACKS[giftKey].name)} ×${amount}`)
     .join(" · ");
-  toast(
-    `${escapeHtml(PACKS[key].name)}: ${count} pack${count === 1 ? "" : "s"} opened for ${fmt$(total)}${finds ? ` · ${finds}` : ""}${masteryGiftLabel ? ` · MASTERY BREAKTHROUGH: ${masteryGiftLabel} added` : ""}.`,
-    { html: true },
-  );
+  let message = `${escapeHtml(powered ? t("tree.cat.mastery") : packName(entries[0][0]))}: ${count} pack${count === 1 ? "" : "s"} opened for ${fmt$(total)}${finds ? ` · ${finds}` : ""}${masteryGiftLabel ? ` · MASTERY BREAKTHROUGH: ${masteryGiftLabel} added` : ""}.`;
+  if (tableView && powered) {
+    tableView.crack(
+      pennyCount,
+      Array.from({ length: Math.min(batch.red, 110) }, (_, i) => i),
+      rollSummaryReducedMotion(),
+    );
+    showTableResult(
+      {
+        total,
+        count: pennyCount,
+        errors: G.weekStats.errors - beforeErrors,
+        mp: G.packMasteryPoints - beforeMP,
+      },
+      true,
+    );
+    message =
+      masteryGiftLabel || saved || batch.pipes
+        ? [finds, masteryGiftLabel].filter(Boolean).join(" · ")
+        : "";
+  }
+  if (message) toast(message, { html: true });
   scheduleSave();
   refreshAll();
   return count;
@@ -699,6 +776,7 @@ function crackRoll(packKey) {
   G.stats.packTypesOpenedThisRun[key] = true;
   G.weekStats.rolls += 1;
   const saved = consumePack(key);
+  const beforeMP = G.packMasteryPoints;
   recordPackOpen(key, true);
   const seed = rollRng.int(1, 2 ** 31 - 1);
   // Guarantee a memorable first crack (see generateWelcomeRoll). totalOpened is
@@ -723,6 +801,10 @@ function crackRoll(packKey) {
       html: true,
     });
   }
+  const autoPrincess =
+    !!tableView &&
+    !G.settings.inspectRolls &&
+    applyPrincessDollarAuto(pennies, seed);
   const huntStreak = advanceKeyHunt(pennies);
   if (huntStreak > 0)
     toast(
@@ -752,7 +834,8 @@ function crackRoll(packKey) {
     collected: [],
     collectedCents: 0,
     phase: "crack",
-    princessUsed: false,
+    masteryEarned: G.packMasteryPoints - beforeMP,
+    princessUsed: autoPrincess,
     keyDateToastPending: keyDateFound,
     welcomeCoachStep: firstEverCrack ? "next" : "",
     bestFindBefore: Math.max(0, Number(G.bestFind) || 0),

@@ -16,7 +16,9 @@ const APP_SHELL_PATHS = new Set([
   "/index.html",
   "/koz-engine.js",
   "/game.js",
+  "/table3d.js",
   "/style.css",
+  "/fps.css",
 ]);
 const DEVELOPMENT_BUILD = CACHE_VERSION.startsWith("pq-dev-");
 
@@ -27,8 +29,10 @@ const PRECACHE_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
+  "./fps.css",
   "./koz-engine.js",
   "./game.js",
+  "./table3d.js",
   "./manifest.webmanifest",
   "./favicon.ico",
   "./favicon.png",

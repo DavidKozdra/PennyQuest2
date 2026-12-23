@@ -1,5 +1,6 @@
 // ---- COUNTER screen ----
 let counterIdleSprite = null;
+let drawCounterScene = null;
 screensCtl.registerScreen("counter", {
   validStates: ["counter"],
   create() {
@@ -17,10 +18,11 @@ screensCtl.registerScreen("counter", {
             </header>
             <div class="counter-stage">
               <div class="counter-preview">
+                <canvas id="counter-raymond" aria-hidden="true"></canvas>
                 <canvas id="counter-sprite" width="256" height="176" role="img" aria-label="Raymond waiting at the penny counter" class="counter-sprite"></canvas>
               </div>
               <div class="pack-picker">
-                <button id="pack-prev" class="pack-nav" aria-label="Previous penny roll pack">◀</button>
+                <button id="pack-prev" aria-keyshortcuts="Q" class="pack-nav" aria-label="Previous penny roll pack">◀</button>
                 <div id="pack-card" class="pixel-border pack-card">
                   <span id="pack-owned" class="pack-owned" aria-label="Packs owned">0</span>
                   <div id="pack-mastery" class="pack-mastery" aria-label="Pack mastery progress"></div>
@@ -29,13 +31,16 @@ screensCtl.registerScreen("counter", {
                   <div id="pack-lock" class="pack-card-lock"></div>
                   <div id="pack-desc" class="pack-card-desc"></div>
                 </div>
-                <button id="pack-next" class="pack-nav" aria-label="Next penny roll pack">▶</button>
+                <button id="pack-next" aria-keyshortcuts="E" class="pack-nav" aria-label="Next penny roll pack">▶</button>
               </div>
               <div class="counter-actions">
-                <button id="btn-buy-pack"></button>
-                <button id="btn-crack" class="counter-act-crack" data-tutorial-target="crack"></button>
+                <label class="pack-quantity is-hidden">
+                  <span></span>
+                  <select id="pack-quantity"></select>
+                </label>
+                <button id="btn-buy-pack" aria-keyshortcuts="B"></button>
+                <button id="btn-crack" aria-keyshortcuts="Space" class="counter-act-crack" data-tutorial-target="crack"></button>
                 <button id="btn-copper-god" class="counter-act-god"></button>
-                <button id="btn-end-day" class="counter-act-end"></button>
               </div>
             </div>
           </div>
@@ -48,14 +53,20 @@ screensCtl.registerScreen("counter", {
       .addEventListener("click", () => cyclePack(1));
     s.el
       .querySelector("#btn-buy-pack")
-      .addEventListener("click", () => buyPack(selPack));
+      .addEventListener("click", () =>
+        buyPack(selPack, Number(s.el.querySelector("#pack-quantity").value)),
+      );
+    s.el
+      .querySelector("#pack-quantity")
+      .addEventListener("change", renderCounter);
     s.el
       .querySelector("#btn-crack")
-      .addEventListener("click", () => crackRoll(selPack));
+      .addEventListener("click", () =>
+        redButtonUnlocked() ? crackStoredPacks() : crackRoll(selPack),
+      );
     s.el
       .querySelector("#btn-copper-god")
       .addEventListener("click", () => copperGodOpen(selPack));
-    s.el.querySelector("#btn-end-day").addEventListener("click", requestEndDay);
     s.el
       .querySelector("#btn-buyer-board")
       .addEventListener("click", openCollectionContracts);
@@ -65,10 +76,16 @@ screensCtl.registerScreen("counter", {
     return s;
   },
   show() {
+    if (!tableView)
+      drawCounterScene = createRaymondScene(
+        document.querySelector("#counter-raymond"),
+        true,
+      );
     renderCounter();
-    if (!G.settings.tutorialSeen) showTutorial();
+    if (!tableView && !G.settings.tutorialSeen) showTutorial();
   },
   hide() {
+    drawCounterScene = null;
     if (counterIdleSprite) {
       counterIdleSprite.stop();
       counterIdleSprite = null;
@@ -84,8 +101,8 @@ const TUTORIAL_STEPS = [
     targetName: "the weekly quota meter",
   },
   {
-    title: `${icon("pack")} MASTERY POINTS (MP)`,
-    body: "Every pack you open earns <b>1 MP</b>. Spend MP on permanent pack upgrades and the upgrade trees; unused MP stays with you.",
+    title: `${masteryStar()} PACK MASTERY POINTS (MP)`,
+    body: "Every pack you open earns <b>1 MP</b>. Tap the gold star to buy permanent upgrades like Guilty Pockets and the Big Red Button.",
     target: '[data-tutorial-target="mp"]',
     targetName: "the Pack Mastery Point counter",
   },
@@ -100,12 +117,12 @@ const TUTORIAL_STEPS = [
     body: "Banks still hand pennies out at face value. Raymond wants the old copper cents, key dates, and anything strange enough to sell for more.",
   },
   {
-    title: `${icon("pack")} BANK ROLLS`,
-    body: `Buy penny rolls for <b>$0.50</b> and crack them open. Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Other roll types show their own energy cost. When you're out of energy, END DAY and start fresh.`,
+    title: `${icon("pack")} TWO MINUTES A DAY`,
+    body: `Kozdra packs cost <b>5¢</b> for five pennies. Smaller packs have better mark odds per penny. Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Use <b>SKIP DAY</b> to refill early. At zero the clock collects your open pack and starts a new day.`,
   },
   {
     title: `${icon("penny")} READING PENNIES`,
-    body: "Every penny has a Year, Grade, one or more Marks, an Authenticator and market Demand. Read them one by one, or hit <b>COLLECT ALL</b> to skip ahead.",
+    body: "Every penny has a year, grade, authenticator and market demand. A rare mark can raise the price. Open Settings to inspect coins one by one.",
   },
   {
     title: `${icon("cash")} COPPER SPREAD`,
@@ -118,12 +135,7 @@ const TUTORIAL_STEPS = [
 let activeTutorialWrap = null;
 let activeTutorialCleanup = null;
 function blockingModalIsOpen() {
-  // Screen-owned modal markup (Raymond's intro) stays mounted permanently and
-  // can still have its old `.on` class during the synchronous intro → counter
-  // handoff. Real blocking modals are mounted directly in the overlay layer.
-  return [...document.querySelectorAll(".modal-wrap")].some(
-    (modal) => !modal.closest(".screen"),
-  );
+  return !!overlayRoot.querySelector(".modal-wrap");
 }
 function dismissTutorialForProgression() {
   if (!activeTutorialWrap) return false;
@@ -275,7 +287,8 @@ function showTutorial() {
     scheduleSave();
     if (crackFirstRoll) {
       if (!gsm.is("counter")) gsm.setState("counter");
-      crackRoll(selPack);
+      if (redButtonUnlocked()) crackStoredPacks();
+      else crackRoll(selPack);
     }
   };
   window.addEventListener("resize", positionCoachmark, { passive: true });
@@ -330,8 +343,6 @@ function renderCounter() {
       : 0;
   el.querySelector("#counter-title").textContent = t("counter.table");
   el.querySelector("#btn-copper-god").textContent = t("counter.copperGod");
-  el.querySelector("#btn-end-day").innerHTML =
-    `${escapeHtml(t("counter.endDay"))} ${icon("moon")}`;
   el.querySelector("#counter-stats-line").textContent = t("counter.stats", {
     opened: G.totalOpened,
     avg: fmt$(avg),
@@ -391,13 +402,13 @@ function renderCounter() {
   buyerBoard.classList.toggle("ready", buyerReady > 0);
   const avail = availablePacks();
   if (!avail.includes(selPack)) selPack = avail[0] || "standard";
-  // Week 1 has only Copper Gold: arrows that cycle back to the same pack are
-  // dead controls, so the carousel only appears once there's somewhere to go.
   const carousel = avail.length > 1;
   el.querySelector("#pack-prev").classList.toggle("is-hidden", !carousel);
   el.querySelector("#pack-next").classList.toggle("is-hidden", !carousel);
   const pk = PACKS[selPack] || PACKS.standard;
   const owned = G.packs[selPack] || 0;
+  const powered = redButtonUnlocked();
+  desk.classList.toggle("taped-pack", selPack === "kozdra");
   el.querySelector("#pack-card").style.background =
     `linear-gradient(135deg, ${pk.colors[0]}, ${pk.colors[1]})`;
   el.querySelector("#pack-name").textContent = packName(selPack);
@@ -405,7 +416,7 @@ function renderCounter() {
   ownedBadge.textContent = String(owned);
   ownedBadge.classList.toggle("empty", owned <= 0);
   el.querySelector("#pack-count").innerHTML =
-    `${escapeHtml(t("counter.packCount", { size: pk.size }))}${packEnergyCost(selPack)}${icon("energy")} ${escapeHtml(t("counter.toCrack"))}`;
+    `${escapeHtml(t("counter.packCount", { size: pk.size }))}${powered ? `+1 ${masteryStar()}` : `${packEnergyCost(selPack)}${icon("energy")} ${escapeHtml(t("counter.toCrack"))}`}`;
   const masteryOpened = Math.max(
     0,
     Number(G.packMastery && G.packMastery[selPack]) || 0,
@@ -430,7 +441,21 @@ function renderCounter() {
   masteryBar.innerHTML = `<i><b style="width:${masteryPct}%"></b></i>`;
   el.querySelector("#pack-card").dataset.mastery = String(masteryLevel);
   const buy = el.querySelector("#btn-buy-pack");
-  const cost = packCost(selPack);
+  const sizes = packBuySizes(selPack);
+  const quantity = el.querySelector("#pack-quantity");
+  const current = Number(quantity.value);
+  quantity.parentElement.classList.toggle("is-hidden", sizes.length < 2);
+  quantity.previousElementSibling.textContent = t(
+    "mastery.up.guiltyPockets.name",
+  );
+  quantity.innerHTML = sizes
+    .map(
+      (n) =>
+        `<option value="${n}" ${n === current ? "selected" : ""}>×${n}</option>`,
+    )
+    .join("");
+  const amount = Number(quantity.value);
+  const cost = packCost(selPack) * amount;
   const packMoney = packCurrency(selPack);
   // The Red-tree capstone deliberately changes this pack's currency. Replace
   // its usual “Paid in red” copy at the same compact decision point so the
@@ -463,7 +488,9 @@ function renderCounter() {
         ? escapeHtml(t("counter.lockedShort"))
         : selPack === "red" && !packAvailable
           ? escapeHtml(t("counter.buy", { price: redPackCooldownLabel() }))
-          : t("counter.buy", { price: priceLabel });
+          : t("counter.buy", {
+              price: amount > 1 ? `×${amount} · ${priceLabel}` : priceLabel,
+            });
   buy.disabled = !sample && !canBuy;
   buy.title =
     !sample && buyingLocked
@@ -483,31 +510,38 @@ function renderCounter() {
   crack.disabled = owned <= 0;
   crack.title = tooTired ? t("counter.tooTiredTitle") : "";
   crack.classList.toggle("tired", tooTired);
+  crack.classList.toggle("red-opener", powered);
+  if (powered) {
+    const plan = redButtonPlan();
+    const name = t(
+      plan.all
+        ? "mastery.up.biggerRedButton.name"
+        : "mastery.up.bigRedButton.name",
+    );
+    crack.innerHTML = `<span>${escapeHtml(name)}</span><strong>${plan.all ? 100 : 20}%</strong><span>${icon("pack")} ${plan.count} / ${plan.stored}</span>`;
+    crack.title = plan.entries
+      .map(([key, n]) => `${packName(key)} ×${n}`)
+      .join(" · ");
+    crack.classList.remove("tired");
+    crack.disabled = plan.count === 0;
+  }
   const god = el.querySelector("#btn-copper-god");
   god.classList.toggle(
     "is-hidden",
     !(
+      !powered &&
       packMasteryUpgradeLevel("copperGod") > 0 &&
       !buyingLocked &&
       packCurrency(selPack) === "cash"
     ),
   );
-  god.disabled = G.energy < packEnergyCost(selPack) || G.cash < cost;
-  // Nudge the player toward END DAY whenever nothing they own is crackable OR
-  // the selected pack is too pricey in energy to crack right now.
-  const cheapest = minimumOwnedPackEnergy();
-  const endDayBtn = el.querySelector("#btn-end-day");
-  const nudgeEndDay = tooTired || G.energy < cheapest;
-  endDayBtn.style.animation = nudgeEndDay ? "rollShake 0.8s infinite" : "";
-  endDayBtn.innerHTML = nudgeEndDay
-    ? `END DAY ${icon("moon")} (refill ${icon("energy")})`
-    : `END DAY ${icon("moon")}`;
-
+  god.disabled =
+    G.energy < packEnergyCost(selPack) || G.cash < packCost(selPack);
   if (counterIdleSprite && counterIdleSprite.pack !== selPack) {
     counterIdleSprite.stop();
     counterIdleSprite = null;
   }
-  if (!counterIdleSprite) {
+  if (!tableView && !counterIdleSprite) {
     counterIdleSprite = playSprite(el.querySelector("#counter-sprite"), {
       from: 0,
       to: 3,

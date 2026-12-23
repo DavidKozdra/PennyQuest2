@@ -112,7 +112,7 @@ function renderMenu() {
   const scr = screensCtl.screens.menu;
   if (!scr || !scr.container) return;
   const el = scr.container.el;
-  renderMenuBackground();
+  if (!tableView) renderMenuBackground();
   el.querySelector("#main-menu-root").setAttribute(
     "aria-label",
     t("menu.aria"),
@@ -151,6 +151,7 @@ function renderMenu() {
   el.querySelector("#menu-settings").textContent = t("menu.settings");
   const note = scr.container.el.querySelector("#menu-save-note");
   if (note) {
+    note.hidden = !!tableView && !hasSave;
     note.textContent = hasSave
       ? t("menu.saveFound", { week: G.week, day: G.day })
       : t("menu.noSave");

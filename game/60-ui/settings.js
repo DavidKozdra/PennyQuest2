@@ -117,6 +117,7 @@ function renderSettings() {
     : "film";
 
   const gamePanel = `
+      ${tableView ? settingsToggleRow("set-inspect", G.settings.inspectRolls, t("hud.inspect"), t("hud.inspectHint")) : ""}
       <div style="font-family:'VT323';font-size:1.125rem;line-height:1.3;">
         ${escapeHtml(t("settings.redPennies"))} <b style="color:#cc3322;">${icon("redpenny2")} ${G.redPennies}</b> ${escapeHtml(t("settings.redPenniesNote", { mult: redPennyValueMult().toFixed(2) }))}<br>
         ${escapeHtml(t("settings.resetBonus"))} <b style="color:#cc3322;">${icon("redpenny2")} ${redPenniesOnReset()}</b>${G.debt > 0 ? escapeHtml(t("settings.clearDebtFirst", { amount: fmt$(G.debt) })) : ""}
@@ -266,7 +267,15 @@ function renderSettings() {
   const reset = body.querySelector("#set-reset");
   if (reset) reset.addEventListener("click", requestResetRun);
   const tut = body.querySelector("#set-tutorial");
-  if (tut) tut.addEventListener("click", showTutorial);
+  if (tut)
+    tut.addEventListener("click", () => {
+      if (phone && !phoneFromMenu) gsm.setState("counter");
+      showTutorial();
+    });
+  body.querySelector("#set-inspect")?.addEventListener("change", (event) => {
+    G.settings.inspectRolls = event.target.checked;
+    scheduleSave();
+  });
   const exportSave = body.querySelector("#set-export-save");
   if (exportSave) exportSave.addEventListener("click", downloadSaveBackup);
   const importSave = body.querySelector("#set-import-save");

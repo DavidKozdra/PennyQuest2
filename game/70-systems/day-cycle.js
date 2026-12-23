@@ -442,6 +442,50 @@ function showDailyLead(onDone) {
   if (onDone) onDone();
 }
 
+// Only visible play uses the day budget. A blocked table (a tutorial,
+// receipt, draft or other modal) never runs down the next day's clock.
+function dayClockActive() {
+  return (
+    !G.lost &&
+    !["menu", "intro", "settings", "duel", "lost"].includes(gsm.getState())
+  );
+}
+
+function updateDayClock(elapsedMs) {
+  if (
+    !dayClockActive() ||
+    document.hidden ||
+    overlayRoot.querySelector(".menu-scene-transition") ||
+    blockingModalIsOpen()
+  )
+    return;
+  const before = Math.ceil(G.dayRemainingMs / 1000);
+  G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
+  const seconds = Math.ceil(G.dayRemainingMs / 1000);
+  if (before !== seconds) {
+    paintDayClock();
+    if (seconds % 10 === 0) scheduleSave();
+  }
+  if (seconds === 0) skipDay();
+}
+
+function skipDay() {
+  if (
+    !dayClockActive() ||
+    blockingModalIsOpen() ||
+    overlayRoot.querySelector(".menu-scene-transition")
+  )
+    return;
+  if (phoneVisible() && gsm.is("counter")) setPhone("");
+  // A paid pack is already the player's, even during its crack animation.
+  // Settle only unpaid coins before the dividend and weekly quota are computed.
+  if (G.openRoll && G.openRoll.phase !== "done") {
+    if (G.openRoll.phase === "crack") G.openRoll.phase = "reveal";
+    collectAllAndContinue(false, { forEndDay: true });
+  }
+  transitionWithCurtains(endDay);
+}
+
 let pendingWeekCarryover = null;
 let pendingWeekFullEnergy = null;
 function clearEndDayConfirmation(button) {
@@ -523,6 +567,15 @@ function endDay(event) {
   const carryover = energyCharmCarryover();
   const endedWithFullEnergy = G.energy >= currentEnergyMax();
   const dayStartHype = Math.max(0.75, Number(G.marketDayStartHype) || G.hype);
+  // Settle the balance at closing, before machinery, crew and weekly dues.
+  // This runs after the duel-resume guard so reloading cannot pay it twice.
+  if (packMasteryUpgradeHas("dividendDeliveries")) {
+    const dividend = Math.floor(Math.max(0, G.cash) / 20);
+    G.cash += dividend;
+    G.lifetimeEarned += dividend;
+    G.stats.totalEarnedCents += dividend;
+    toast(`${t("mastery.up.dividendDeliveries.name")} · +${fmt$(dividend)}`);
+  }
   let dayIncome = 0;
   if (G.printers > 0) {
     const printerPayout = resolvePrinterRigPennies(printerPenniesPerDay());
@@ -610,6 +663,7 @@ function endDay(event) {
   }
   track("day_end", { week: G.week, day: G.day, cash: G.cash });
   G.day += 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.dailyLead = "";
   G.dailyLeadStamp = "";
   resetDailySupplies();
@@ -969,6 +1023,7 @@ function endWeek() {
       : 1;
   G.week += 1;
   G.day = 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.dailyLead = "";
   G.dailyLeadStamp = "";
   G.overdrive = G.overdrive || G.week >= 7;

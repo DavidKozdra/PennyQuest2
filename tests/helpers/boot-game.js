@@ -36,7 +36,14 @@ function buildEngine() {
     Items: { itemFactory: require("koz-engine-lib/Items/itemFactory") },
     Card: { collectionModel: compat("collectionModel") },
     VisualFX: { particleSystemCore: compat("particleSystemCore") },
-    UI: { typewriterDialogue: compat("typewriterDialogue") },
+    Rendering3D: {
+      cameraRig: require("koz-engine-lib/Rendering3D/cameraRig"),
+    },
+    UI: {
+      controlBindings: require("koz-engine-lib/UI/controlBindings"),
+      characterController: require("koz-engine-lib/UI/characterController"),
+      typewriterDialogue: compat("typewriterDialogue"),
+    },
     Audio: { soundRegistry: compat("soundRegistry") },
   };
 }
@@ -68,16 +75,12 @@ function bootGame({ localStorage: seedStorage = null, seed = 1337 } = {}) {
   // attached nodes: game.js caches overlayRoot/screensRoot/tabrow at boot, and a
   // detached stub would silently swallow every modal it appends (the roll summary
   // included), which would make UI-flow tests pass for the wrong reason.
-  document.body.innerHTML = `
-    <div id="boot-error" hidden></div>
-    <div id="boot-splash"><div id="boot-splash-marquee"></div><div id="boot-splash-fill"></div><canvas id="boot-splash-crack"></canvas></div>
-    <canvas id="fx"></canvas>
-    <div id="topbar"></div>
-    <div id="tabrow"></div>
-    <div id="screens"></div>
-    <div id="scene"></div>
-    <div id="toasts"></div>
-    <div id="overlay-root"></div>`;
+  const html = readFileSync(join(ROOT, "index.html"), "utf8");
+  document.body.innerHTML = html.slice(
+    html.indexOf("<body>") + 6,
+    html.indexOf('<script src="koz-engine.js"'),
+  );
+  document.body.removeAttribute("data-phone");
   window.KozEngine = buildEngine();
   window.PQ_TEST = {};
   window.requestAnimationFrame = () => 0;

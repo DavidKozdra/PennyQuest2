@@ -30,7 +30,12 @@ globalThis.KozEngine = {
   VisualFX: {
     particleSystemCore: require("./engine-compat/particleSystemCore"),
   },
+  Rendering3D: {
+    cameraRig: require("koz-engine-lib/Rendering3D/cameraRig"),
+  },
   UI: {
+    controlBindings: require("koz-engine-lib/UI/controlBindings"),
+    characterController: require("koz-engine-lib/UI/characterController"),
     typewriterDialogue: require("./engine-compat/typewriterDialogue"),
   },
   Audio: {

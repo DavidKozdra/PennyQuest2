@@ -17,6 +17,18 @@ const PACK_SPRITES = {
     spark: "#fff2a8",
     deco: "none",
   },
+  kozdra: {
+    paper: "#a8b9c5",
+    shade: "#53657b",
+    hi: "#eaf7ff",
+    band: "#718497",
+    ink: "#14111d",
+    coin: "#ec8c44",
+    coinD: "#85351d",
+    coinHi: "#ffce76",
+    spark: "#fff9c4",
+    deco: "tape",
+  },
   lucky: {
     paper: "#c9a86a",
     shade: "#8d5a2b",
@@ -192,8 +204,54 @@ function buildRollSheet(packKey) {
     px(f, x - r + 2, y - r + 2, 2, 2, P.coinHi);
   }
 
+  // Five thick copper rims are visible at the torn ends of the tape.
+  function drawBundle(f, y, x) {
+    for (let i = 0; i < 5; i++) {
+      const left = x + i * 4;
+      px(f, left, y + 2, 6, 15, P.ink);
+      px(f, left + 1, y, 4, 19, P.ink);
+      px(f, left + 1, y + 2, 4, 14, P.coinD);
+      px(f, left + 2, y + 1, 2, 17, P.coin);
+      px(f, left + 2, y + 3, 2, 3, P.coinHi);
+    }
+    px(f, x + 19, y + 3, 6, 13, P.ink);
+    px(f, x + 19, y + 4, 5, 11, P.coin);
+    px(f, x + 19, y + 6, 4, 7, P.coinD);
+    px(f, x + 20, y + 8, 2, 4, P.coinHi);
+    for (let row = 0; row < 21; row++) {
+      const start = x + 3 + Math.floor(row / 5) - (row % 4 === 0 ? 1 : 0);
+      px(f, start - 1, y - 1 + row, 14, 1, P.ink);
+      px(
+        f,
+        start,
+        y - 1 + row,
+        12,
+        1,
+        row < 2 || row > 15 ? P.shade : row < 6 ? P.hi : P.paper,
+      );
+      if (row % 4 === 0) px(f, start, y - 1 + row, 11, 1, P.band);
+    }
+    px(f, x + 7, y + 5, 8, 10, P.paper);
+    px(f, x + 8, y + 6, 1, 8, P.ink);
+    for (let i = 0; i < 4; i++) {
+      px(f, x + 9 + i, y + 9 - i, 2, 1, P.ink);
+      px(f, x + 9 + i, y + 10 + i, 2, 1, P.ink);
+    }
+    px(f, x + 15, y + 14, 6, 2, P.shade);
+    px(f, x + 20, y + 12, 2, 3, P.hi);
+  }
+
   const cy = 18;
   for (let f = 0; f < SPR.frames; f++) {
+    if (P.deco === "tape" && f < 7) {
+      px(f, 18, 35, 29, 3, "#190d1677");
+      const x = 20 + [0, 0, 0, 0, -1, 1, -1][f];
+      drawBundle(f, 12 + [0, -1, 0, 1, 1, 0, 0][f], x);
+      if (f >= 4)
+        for (let i = 0; i < (f - 3) * 6; i++)
+          px(f, x + 10 + (i % 6 < 3 ? 0 : 2), 11 + i, f - 3, 1, P.ink);
+      continue;
+    }
     // ground shadow
     px(f, 10, cy + 16, 44, 3, "rgba(0,0,0,0.35)");
     if (f <= 3) {
@@ -229,8 +287,17 @@ function buildRollSheet(packKey) {
       // halves fly apart, coins spill
       const k = f - 7; // 0..4
       const gap = 4 + k * 5;
-      drawHalf(f, 9 - gap, cy - k, 22, false);
-      drawHalf(f, 33 + gap, cy - k, 22, true);
+      if (P.deco === "tape") {
+        for (const side of [-1, 1]) {
+          const x = 28 + side * (gap + 4);
+          px(f, x, cy - 5 - k, 8, 19, P.shade);
+          px(f, x + 1, cy - 4 - k, 6, 13, P.paper);
+          px(f, x + 1, cy - 2 - k, 6, 3, P.hi);
+        }
+      } else {
+        drawHalf(f, 9 - gap, cy - k, 22, false);
+        drawHalf(f, 33 + gap, cy - k, 22, true);
+      }
       drawPenny(f, 32, cy + 4 + k * 3, 4);
       drawPenny(f, 26 - k * 2, cy + 6 + k * 2, 3);
       drawPenny(f, 38 + k * 2, cy + 7 + k * 2, 3);

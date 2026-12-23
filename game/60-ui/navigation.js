@@ -1,5 +1,17 @@
 // Keep the persistent top bar and tab navigation synchronized with game state.
 // Individual screen renderers remain responsible for their own content.
+function paintDayClock() {
+  const clock = topbar.querySelector("#day-clock");
+  if (!clock) return;
+  const seconds = Math.ceil(G.dayRemainingMs / 1000);
+  clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  clock.classList.toggle("urgent", seconds <= 15);
+  clock.style.setProperty(
+    "--remaining",
+    `${(G.dayRemainingMs / DAY_DURATION_MS) * 100}%`,
+  );
+}
+
 function renderTopbar() {
   const brandText = "RAYMOND'S PENNY QUEST";
   const brandWave = [...brandText]
@@ -34,18 +46,32 @@ function renderTopbar() {
         <span class="chip-sep"></span>
         <span class="chip-red" data-tutorial-target="red-pennies">${pixelIcon("redpenny", 1)} ${G.redPennies}</span>
       </div>
-      <div class="chip">${icon("calendar")} Wk ${G.week}·D${G.day}/${DAYS_PER_WEEK}
+      <div class="chip chip-date">${icon("calendar")} Wk ${G.week}·D${G.day}/${DAYS_PER_WEEK}
         <span class="chip-sep"></span>
         ${icon("energy")} ${G.energy}/${currentEnergyMax()}
         <span class="weekbar"><div class="${G.energy < minimumOwnedPackEnergy() ? "low" : ""}" style="width:${Math.min(100, (G.energy / currentEnergyMax()) * 100)}%"></div></span>
       </div>
       <div class="chip chip-packs" data-tutorial-target="mp" title="Every opened pack earns one spendable Pack Mastery Point">
-        ${icon("pack")} Packs: ${Object.values(G.packs).reduce((a, b) => a + b, 0)}
+        ${icon("pack")} ${Object.values(G.packs).reduce((a, b) => a + b, 0)}
         <span class="chip-sep"></span>
-        MP: ${Math.max(0, Math.floor(Number(G.packMasteryPoints) || 0))}
+        <button class="mp-balance" type="button" aria-label="${G.packMasteryPoints} Pack Mastery Points · ${escapeHtml(t("tree.cat.mastery"))}">
+          ${masteryStar()} ${Math.max(0, Math.floor(Number(G.packMasteryPoints) || 0))}
+        </button>
+      </div>
+      <div class="day-controls">
+        <span id="day-clock" role="timer" aria-label="Time left today"></span>
+        <button id="btn-end-day" type="button">${escapeHtml(t("counter.skip"))} ▶▶</button>
       </div>
       ${G.debt > 0 ? `<div class="chip debt">DEBT: ${fmt$(G.debt)}</div>` : ""}`;
   paintIcons(topbar);
+  paintDayClock();
+  topbar.querySelector("#btn-end-day").addEventListener("click", skipDay);
+  topbar.querySelector(".mp-balance").addEventListener("click", () => {
+    if (!dayClockActive() || blockingModalIsOpen()) return;
+    treeCategory = "mastery";
+    if (gsm.is("run")) renderTree();
+    else tabrow.querySelector('[data-tab="tree"]')?.click();
+  });
 }
 
 function bindHorizontalScrollCues(
@@ -91,6 +117,7 @@ function bindHorizontalScrollCues(
 
 function renderTabs() {
   tabrow.innerHTML = "";
+  refreshPhoneLabels();
   tabrow.setAttribute("role", "tablist");
   if (gsm.is("lost") || gsm.is("menu")) return;
   let activeTab = null;
@@ -148,10 +175,13 @@ function renderTabs() {
         collectAllAndContinue(false);
         renderTopbar();
       }
-      gsm.setState(tab.state);
+      if (phone && tab.id === "tree") treeCategory = "mastery";
+      if (phone && tab.state === "counter" && gsm.is("counter")) setPhone("");
+      else gsm.setState(tab.state);
     });
     tabrow.appendChild(b);
   }
+  if (phone) return;
   bindHorizontalScrollCues(tabrow, tabrow.parentElement, "mobile-nav");
   // The phone layout uses a horizontal tab rail. State changes can be driven
   // by overlays and demo/deep links as well as taps, so focus scrolling alone

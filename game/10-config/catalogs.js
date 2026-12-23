@@ -465,6 +465,7 @@ const ROLL_SIZE = 50;
 const ROLL_COST = 50;
 const LUCKY_COST = 25;
 const DAYS_PER_WEEK = 7;
+const DAY_DURATION_MS = 120_000;
 const ENERGY_MAX = 60;
 const BEDDING_UPGRADES = [
   {

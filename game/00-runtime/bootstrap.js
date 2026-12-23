@@ -68,7 +68,9 @@
   // chance of a 50-second quiet break.
   gsm.onChange((from, to) => {
     document.body.dataset.state = to;
+    topbar.classList.toggle("day-active", dayClockActive());
     screensRoot.setAttribute("aria-label", `${to.replace(/^\w/, (ch) => ch.toUpperCase())} screen`);
+    syncFirstPerson(from, to);
     screensCtl.onStateChange(to);
     if (to === "shop" && !G.shopVisited) {
       G.shopVisited = true;
@@ -130,6 +132,7 @@
   checkAchievements(false);
   ensureContracts(false);
   applySettings();
+  initFirstPerson();
   gsm.setState("menu");
   // Intro must remain a legal destination for first launch and every full restart.
   // No normal navigation control targets it, so it is still effectively one-way.
@@ -157,7 +160,10 @@
       G.openRoll.phase = "reveal";
       revealPenny(0);
       renderOpen();
-    } else gsm.setState(demoState);
+    } else {
+      gsm.setState(demoState);
+      if (demoState === "intro") startIntro();
+    }
     // tw.close() may have already landed on "counter" with pre-demo values;
     // re-run the active screen's show() so it renders the demo state.
     screensCtl.onStateChange(gsm.getState());
@@ -213,11 +219,13 @@
       normalizeModifiers, normalizeModifierOffers, activeModifiers, difficultyRequiresTradeoffs, modifierCardsForWeek, modifierViability, modifierDraftCandidateViable, ensureModifierOffers, ensureDraftOffers, activeCopperRoutes, copperRouteMultiplier, draftRoutePartnerKeys,
       // week / debt / economy actions
       endWeek, payDebtWithCash, bailOut, bailOutCost, buyDrink, buyUpgrade, buyRedPackDailyAccess,
+      baseMarkChance, packBuySizes, redButtonPlan, crackStoredPacks,
       collectPenny, buyPack, crackRoll, openPackBatch, processPennyCrew, copperGodOpen, contractSettlementReward, recordPennypedia,
       WORKER_PRESETS, effectiveWorkerUpgrades, projectedWorkerEconomy,
       pushHype, publishPressRelease, hireIrFirm, buyTrumpLie, pressReleaseCost,
       HYPE_HISTORY_LEN, HYPE_TICK_MS, HYPE_BASELINE, normalizeHypeSamples, hypeChartGeometry, hypeAgoLabel, renderMarket,
       LEADERBOARD_TOP_HOLD_SECONDS, LEADERBOARD_POLL_MS, recordLeaderboardStanding, pollLeaderboardStanding,
+      DAY_DURATION_MS, updateDayClock, skipDay,
       gsm, screensCtl, renderTopbar, endDay, duplicateWeeklyBoxPacks, showRecoveryPlan, showDailyLead, collectAllAndContinue, finishRoll, showRollSummary,
       showRaymondDuel, raymondDuelPackKeys, makeRaymondDuelTable, showCopperDraft, showModifierDraft,
       showTutorial, showCrewUnlockCutscene, dismissTutorialForProgression,
@@ -258,6 +266,7 @@
     setTimeout(() => showCopperBucketReturn(bucketReturn), 1250);
   }
   document.addEventListener("visibilitychange", () => {
+    lastT = performance.now();
     if (document.visibilityState === "hidden") {
       G.copperBucket.lastActiveAt = Date.now();
       saveNow();

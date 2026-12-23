@@ -36,6 +36,10 @@
     { "path": "50-visuals/particles.js", "role": "Particle effects" },
     { "path": "50-visuals/icons.js", "role": "Pixel icon rendering" },
     {
+      "path": "50-visuals/raymond.js",
+      "role": "Animated low-poly Raymond cutscene"
+    },
+    {
       "path": "50-visuals/roll-sprites.js",
       "role": "Pack-opening sprite sheets and animation players"
     },
@@ -95,6 +99,10 @@
     { "path": "60-ui/lost.js", "role": "Loss screen" },
     { "path": "60-ui/settings.js", "role": "Settings screen" },
     { "path": "60-ui/intro.js", "role": "Intro and crew-unlock overlays" },
+    {
+      "path": "60-ui/first-person.js",
+      "role": "First-person controls, 3D roll playback and phone apps"
+    },
     {
       "path": "70-systems/day-cycle.js",
       "role": "Day/week resolution, duels, and drafts"

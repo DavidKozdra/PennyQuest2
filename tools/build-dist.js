@@ -30,8 +30,10 @@ const MINIFY = ["game.js", "koz-engine.js"];
 const INCLUDE = [
   "index.html",
   "koz-engine.js",
+  "table3d.js",
   "game.js",
   "style.css",
+  "fps.css",
   "sw.js",
   // Edge cache rules — without this, Cloudflare can serve a stale sw.js for ~24h
   // and players stay pinned to the previous deploy. See _headers.

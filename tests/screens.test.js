@@ -247,7 +247,7 @@ describe("the open screen is never left showing an empty roll", () => {
     document.querySelector("#tut-skip").click();
     core.gsm.setState("settings");
     expect(
-      document.querySelector(".screen:not(.on) .modal-wrap"),
+      document.querySelector(".screen:not(.on) .intro-scene"),
     ).not.toBeNull();
 
     document.querySelector("#set-tutorial").click();
@@ -1345,11 +1345,11 @@ describe("the open screen is never left showing an empty roll", () => {
     expect(core.gsm.getState()).toBe("counter");
   });
 
-  test("ending at full energy requires a second click on the same button", () => {
+  test("resting from the ledger at full energy requires a second click on the same button", () => {
     core.G.settings.tutorialSeen = true;
     core.G.energy = core.ENERGY_MAX;
-    core.gsm.setState("counter");
-    const endDayButton = document.querySelector("#btn-end-day");
+    core.gsm.setState("debt");
+    const endDayButton = document.querySelector("#btn-end-day-2");
 
     endDayButton.click();
 

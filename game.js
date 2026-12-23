@@ -492,6 +492,7 @@ const ROLL_SIZE = 50;
 const ROLL_COST = 50;
 const LUCKY_COST = 25;
 const DAYS_PER_WEEK = 7;
+const DAY_DURATION_MS = 120_000;
 const ENERGY_MAX = 60;
 const BEDDING_UPGRADES = [
   {
@@ -1225,6 +1226,19 @@ const PACKS = {
     colors: ["#8d5a2b", "#e8c07a"],
     desc: "50 bank pennies at face value. ",
   },
+  kozdra: {
+    name: "KOZDRA PACK",
+    cost: 5,
+    currency: "cash",
+    size: 5,
+    energy: 1,
+    unlockWeek: 1,
+    role: "small mark hunt",
+    expectedReturnRatio: 1.48,
+    variance: 0.3,
+    colors: ["#172938", "#52687a"],
+    desc: "Five pennies wrapped in duct tape. Smaller packs have better mark odds per penny.",
+  },
   lucky: {
     name: "LUCKY STARS",
     cost: 12,
@@ -1933,7 +1947,12 @@ function packTrainingCost(key, level) {
 // duplicate. Each BOX stack adds five percentage points to that chance.
 const BOX_DUPLICATE_CHANCE = 0.05;
 const BOX_MAX_STACKS = 4;
+const POCKET_SIZES = [1, 2, 5, 10, 25, 50];
 const PACK_MASTERY_BRANCHES = {
+  counter: {
+    title: "COUNTER UPGRADES",
+    copy: "Earn 1 MP per pack. Red buttons crack stored packs without energy.",
+  },
   automation: {
     title: "PACK AUTOMATION",
     copy: "Keep the original bundle and automation nodes here.",
@@ -1948,6 +1967,40 @@ const PACK_MASTERY_BRANCHES = {
   },
 };
 const PACK_MASTERY_UPGRADES = {
+  bigRedButton: {
+    name: "BIG RED BUTTON",
+    cost: 5,
+    max: 1,
+    desc: "Replace the crack controls with one button. Open 20% of all stored packs, rounded up. Selected type first.",
+    branch: "counter",
+    tier: "A",
+  },
+  biggerRedButton: {
+    name: "BIGGER RED BUTTON",
+    cost: 25,
+    max: 1,
+    requires: "bigRedButton",
+    desc: "Open every stored pack at once.",
+    branch: "counter",
+    tier: "A.2",
+  },
+  guiltyPockets: {
+    name: "GUILTY POCKETS",
+    cost: 2,
+    costRatio: 2,
+    max: POCKET_SIZES.length - 1,
+    desc: "Buy up to 2, 5, 10, 25 or 50 packs at once. Red Pack limits still apply.",
+    branch: "counter",
+    tier: "B",
+  },
+  dividendDeliveries: {
+    name: "DIVIDEND DELIVERIES",
+    cost: 10,
+    max: 1,
+    desc: "Receive 5% of cash on hand at the end of each day, rounded down to whole pennies.",
+    branch: "counter",
+    tier: "C",
+  },
   rubberBands: {
     name: "RUBBER BANDS",
     cost: 3,
@@ -2794,6 +2847,14 @@ function pennyStream(rollSeed, index) {
   return new SeededStream(((rollSeed >>> 0) + index * 99991) ^ fnv1a("penny"));
 }
 
+// Anchor the ordinary error roll at Copper Gold's original 9%. Each
+// additional 50 pennies halves the per-coin chance. Character marks and
+// special fixed-value packs retain their independent rules.
+function baseMarkChance(packKey) {
+  const size = (PACKS[packKey] || PACKS.standard).size;
+  return 0.09 * 2 ** (1 - size / PACKS.standard.size);
+}
+
 /**
  * Generate one penny deterministically from (rollSeed, index).
  * Final value goes through the engine's itemFactory.calculateItemValue:
@@ -2976,7 +3037,7 @@ function generatePenny(
     rollCharms && hasCharm("errorCharm") ? ERROR_CHARM_CHANCE : 0;
   if (
     r() <
-    0.09 +
+    baseMarkChance(pk) +
       errorBoost +
       charmErrorBoost +
       masteryLevel * 0.006 +
@@ -3553,6 +3614,7 @@ const G = {
   nextWorkerId: 1,
   packs: {
     standard: 3,
+    kozdra: 0,
     lucky: 0,
     premium: 0,
     certified: 0,
@@ -3631,6 +3693,7 @@ const G = {
   lifetimeEarned: 0,
   week: 1,
   day: 1,
+  dayRemainingMs: DAY_DURATION_MS,
   energy: ENERGY_MAX,
   redPennies: 0,
   printers: 0,
@@ -3669,6 +3732,7 @@ const G = {
     muteMusic: false,
     reduceFlash: false,
     reduceMotion: false,
+    inspectRolls: false,
     reduceParticles: false,
     highContrast: false,
     largeText: false,
@@ -3774,6 +3838,7 @@ function saveNow() {
       v: 1,
       cash: G.cash,
       packs: G.packs,
+      selectedPack: selPack,
       debt: G.debt,
       debtWeeks: G.debtWeeks,
       lost: G.lost,
@@ -3847,6 +3912,7 @@ function saveNow() {
       lifetimeEarned: G.lifetimeEarned,
       week: G.week,
       day: G.day,
+      dayRemainingMs: Math.ceil(G.dayRemainingMs),
       energy: G.energy,
       redPennies: G.redPennies,
       printers: G.printers,
@@ -4238,6 +4304,10 @@ function normalizeOpenRoll(value) {
       0,
     ),
     phase,
+    masteryEarned: Math.max(
+      0,
+      Math.floor(finiteNumber(source.masteryEarned, 0)),
+    ),
     princessUsed: source.princessUsed === true,
     princessOptions: options,
     keyDateToastPending: source.keyDateToastPending === true,
@@ -4272,6 +4342,9 @@ function loadSave() {
       ),
     );
     G.packs = normalizePackInventory(data.packs);
+    selPack = Object.hasOwn(PACKS, data.selectedPack)
+      ? data.selectedPack
+      : "standard";
     if (data.rolls)
       G.packs.standard += Math.max(0, Math.floor(finiteNumber(data.rolls, 0)));
     if (data.premiumRolls)
@@ -4440,6 +4513,13 @@ function loadSave() {
       1,
       Math.min(DAYS_PER_WEEK, Math.floor(finiteNumber(data.day, 1))),
     );
+    G.dayRemainingMs = Math.max(
+      0,
+      Math.min(
+        DAY_DURATION_MS,
+        finiteNumber(data.dayRemainingMs, DAY_DURATION_MS),
+      ),
+    );
     G.dailyLead = normalizeDailyLead(data.dailyLead);
     G.dailyLeadStamp = normalizeDailyLeadStamp(data.dailyLeadStamp);
     if (!G.dailyLead || G.dailyLeadStamp !== `${G.week}:${G.day}`) {
@@ -4548,6 +4628,7 @@ function loadSave() {
         muteMusic: false,
         reduceFlash: false,
         reduceMotion: false,
+        inspectRolls: false,
         reduceParticles: false,
         highContrast: false,
         largeText: false,
@@ -10342,6 +10423,223 @@ Object.assign(STRINGS.es, {
   "summary.needs": "REQUIERE",
 });
 
+Object.assign(STRINGS.en, {
+  "hud.phone": "PHONE",
+  "hud.look":
+    "Drag or use WASD to look around. Tap the roll or press Space to crack it. Q / E switch packs. B buys the selected pack.",
+  "hud.inspect": "Inspect every penny",
+  "hud.inspectHint":
+    "Choose marks and keep coins one at a time instead of collecting a roll automatically.",
+  "counter.skip": "SKIP DAY",
+  "pack.kozdra.name": "KOZDRA PACK",
+  "pack.kozdra.desc":
+    "Five pennies wrapped in duct tape. Smaller packs have better mark odds per penny.",
+  "pack.kozdra.role": "small mark hunt",
+  "branch.counter.title": "COUNTER UPGRADES",
+  "branch.counter.copy":
+    "Earn 1 MP per pack. Red buttons crack stored packs without energy.",
+  "mastery.up.bigRedButton.name": "BIG RED BUTTON",
+  "mastery.up.bigRedButton.desc":
+    "Replace the crack controls with one button. Open 20% of all stored packs, rounded up. Selected type first.",
+  "mastery.up.biggerRedButton.name": "BIGGER RED BUTTON",
+  "mastery.up.biggerRedButton.desc": "Open every stored pack at once.",
+  "mastery.up.guiltyPockets.name": "GUILTY POCKETS",
+  "mastery.up.guiltyPockets.desc":
+    "Buy up to 2, 5, 10, 25 or 50 packs at once. Red Pack limits still apply.",
+  "mastery.up.dividendDeliveries.name": "DIVIDEND DELIVERIES",
+  "mastery.up.dividendDeliveries.desc":
+    "Receive 5% of cash on hand at the end of each day, rounded down to whole pennies.",
+});
+Object.assign(STRINGS.es, {
+  "hud.phone": "TELÉFONO",
+  "hud.look":
+    "Arrastra o usa WASD para mirar. Toca el rollo o pulsa Espacio para abrirlo. Q / E cambian el paquete. B compra.",
+  "hud.inspect": "Inspeccionar cada centavo",
+  "hud.inspectHint":
+    "Elige marcas y guarda monedas de una en una en vez de recoger el rollo automáticamente.",
+  "counter.skip": "SALTAR DÍA",
+  "pack.kozdra.name": "PAQUETE KOZDRA",
+  "pack.kozdra.desc":
+    "Cinco centavos con cinta adhesiva. Los paquetes pequeños dan más marcas por moneda.",
+  "pack.kozdra.role": "caza de marcas",
+  "branch.counter.title": "MEJORAS DE MESA",
+  "branch.counter.copy":
+    "Gana 1 MP por paquete. Los botones rojos abren paquetes sin gastar energía.",
+  "mastery.up.bigRedButton.name": "BOTÓN ROJO GRANDE",
+  "mastery.up.bigRedButton.desc":
+    "Un solo botón abre el 20% de los paquetes guardados, redondeando hacia arriba. Primero el tipo elegido.",
+  "mastery.up.biggerRedButton.name": "BOTÓN ROJO GIGANTE",
+  "mastery.up.biggerRedButton.desc":
+    "Abre todos los paquetes guardados de una vez.",
+  "mastery.up.guiltyPockets.name": "BOLSILLOS CULPABLES",
+  "mastery.up.guiltyPockets.desc":
+    "Compra hasta 2, 5, 10, 25 o 50 paquetes. Se mantiene el límite del rojo.",
+  "mastery.up.dividendDeliveries.name": "ENVÍO DE DIVIDENDOS",
+  "mastery.up.dividendDeliveries.desc":
+    "Recibe el 5% del efectivo al final del día, redondeado hacia abajo a centavos enteros.",
+});
+Object.assign(STRINGS.fr, {
+  "hud.phone": "TÉLÉPHONE",
+  "hud.look":
+    "Glissez ou utilisez WASD pour regarder. Touchez le rouleau ou appuyez sur Espace pour l’ouvrir. Q / E changent le pack. B pour acheter.",
+  "hud.inspect": "Examiner chaque pièce",
+  "hud.inspectHint":
+    "Choisissez les marques et gardez les pièces une par une au lieu de ramasser le rouleau automatiquement.",
+  "counter.skip": "PASSER LE JOUR",
+  "pack.kozdra.name": "PACK KOZDRA",
+  "pack.kozdra.desc":
+    "Cinq pièces sous ruban adhésif. Les petits packs donnent plus de marques par pièce.",
+  "pack.kozdra.role": "chasse aux marques",
+  "branch.counter.title": "AMÉLIORATIONS DU COMPTOIR",
+  "branch.counter.copy":
+    "Gagnez 1 MP par pack. Les boutons rouges ouvrent les packs sans énergie.",
+  "mastery.up.bigRedButton.name": "GROS BOUTON ROUGE",
+  "mastery.up.bigRedButton.desc":
+    "Un seul bouton ouvre 20 % du stock, arrondi au supérieur. Le type choisi passe en premier.",
+  "mastery.up.biggerRedButton.name": "ÉNORME BOUTON ROUGE",
+  "mastery.up.biggerRedButton.desc":
+    "Ouvrez tous les packs en stock à la fois.",
+  "mastery.up.guiltyPockets.name": "POCHES COUPABLES",
+  "mastery.up.guiltyPockets.desc":
+    "Achetez 2, 5, 10, 25 ou 50 packs à la fois. La limite du pack rouge reste en vigueur.",
+  "mastery.up.dividendDeliveries.name": "LIVRAISON DE DIVIDENDES",
+  "mastery.up.dividendDeliveries.desc":
+    "Recevez 5 % du solde en fin de journée, arrondi au centime inférieur.",
+});
+Object.assign(STRINGS.de, {
+  "hud.phone": "HANDY",
+  "hud.look":
+    "Ziehen oder WASD zum Umsehen. Antippen oder Leertaste zum Öffnen. Q / E wechseln das Pack. B zum Kaufen.",
+  "hud.inspect": "Jeden Cent prüfen",
+  "hud.inspectHint":
+    "Wähle Marken und behalte einzelne Münzen, statt die ganze Rolle automatisch einzusammeln.",
+  "counter.skip": "TAG WEITER",
+  "pack.kozdra.name": "KOZDRA-PACK",
+  "pack.kozdra.desc":
+    "Fünf Pennys in Klebeband. Kleinere Packs haben höhere Markenchancen pro Penny.",
+  "pack.kozdra.role": "Markensuche",
+  "branch.counter.title": "TISCH-UPGRADES",
+  "branch.counter.copy":
+    "1 MP pro Pack. Rote Knöpfe öffnen deine Packs ohne Energie.",
+  "mastery.up.bigRedButton.name": "GROSSER ROTER KNOPF",
+  "mastery.up.bigRedButton.desc":
+    "Ein Knopf öffnet aufgerundet 20 % aller gelagerten Packs. Gewählte Sorte zuerst.",
+  "mastery.up.biggerRedButton.name": "RIESIGER ROTER KNOPF",
+  "mastery.up.biggerRedButton.desc": "Öffnet alle gelagerten Packs auf einmal.",
+  "mastery.up.guiltyPockets.name": "SCHULDIGE TASCHEN",
+  "mastery.up.guiltyPockets.desc":
+    "Kaufe bis zu 2, 5, 10, 25 oder 50 Packs. Das Limit für rote Packs bleibt.",
+  "mastery.up.dividendDeliveries.name": "DIVIDENDENLIEFERUNG",
+  "mastery.up.dividendDeliveries.desc":
+    "Du erhältst am Tagesende 5 % deines Bargelds, abgerundet auf ganze Pennys.",
+});
+Object.assign(STRINGS.ja, {
+  "hud.phone": "スマホ",
+  "hud.look":
+    "ドラッグかWASDで見回す。タップかスペースで開封。Q / Eでパック変更、Bで購入。",
+  "hud.inspect": "1枚ずつ調べる",
+  "hud.inspectHint":
+    "自動でロールを回収せず、マークを選んで1枚ずつ保管します。",
+  "counter.skip": "翌日へ",
+  "pack.kozdra.name": "コズドラパック",
+  "pack.kozdra.desc":
+    "テープで束ねた5枚。少ない枚数のパックほど1枚ごとのマーク率が高い。",
+  "pack.kozdra.role": "マーク探し",
+  "branch.counter.title": "カウンター強化",
+  "branch.counter.copy":
+    "1パックごとに1 MP獲得。赤いボタンならエネルギー消費なし。",
+  "mastery.up.bigRedButton.name": "大きな赤いボタン",
+  "mastery.up.bigRedButton.desc":
+    "開封操作をひとつに。選択中の種類から所持パック全体の20%を開封（端数切り上げ）。",
+  "mastery.up.biggerRedButton.name": "特大の赤いボタン",
+  "mastery.up.biggerRedButton.desc": "所持パックをすべて一括開封。",
+  "mastery.up.guiltyPockets.name": "罪深いポケット",
+  "mastery.up.guiltyPockets.desc":
+    "一度に2、5、10、25、50個まで購入可能。赤パックは制限あり。",
+  "mastery.up.dividendDeliveries.name": "配当の配達",
+  "mastery.up.dividendDeliveries.desc":
+    "毎日終了時に所持金の5%を獲得。1セント未満は切り捨て。",
+});
+Object.assign(PT_STRINGS, {
+  "hud.phone": "CELULAR",
+  "hud.look":
+    "Arraste ou use WASD para olhar. Toque no rolo ou pressione Espaço para abrir. Q / E trocam o pacote. B compra.",
+  "hud.inspect": "Examinar cada centavo",
+  "hud.inspectHint":
+    "Escolha marcas e guarde cada moeda em vez de coletar o rolo automaticamente.",
+  "counter.skip": "PULAR DIA",
+  "pack.kozdra.name": "PACOTE KOZDRA",
+  "pack.kozdra.desc":
+    "Cinco moedas com fita adesiva. Pacotes menores dão mais chances de marca por moeda.",
+  "pack.kozdra.role": "caça a marcas",
+  "branch.counter.title": "MELHORIAS DO BALCÃO",
+  "branch.counter.copy":
+    "Ganhe 1 MP por pacote. Botões vermelhos abrem pacotes sem energia.",
+  "mastery.up.bigRedButton.name": "BOTÃO VERMELHO GRANDE",
+  "mastery.up.bigRedButton.desc":
+    "Um botão abre 20% de todo o estoque, arredondando para cima. Primeiro o tipo escolhido.",
+  "mastery.up.biggerRedButton.name": "BOTÃO VERMELHO GIGANTE",
+  "mastery.up.biggerRedButton.desc":
+    "Abra todos os pacotes guardados de uma vez.",
+  "mastery.up.guiltyPockets.name": "BOLSOS CULPADOS",
+  "mastery.up.guiltyPockets.desc":
+    "Compre até 2, 5, 10, 25 ou 50 pacotes. O limite do vermelho continua.",
+  "mastery.up.dividendDeliveries.name": "ENTREGA DE DIVIDENDOS",
+  "mastery.up.dividendDeliveries.desc":
+    "Receba 5% do saldo no fim do dia, arredondando para baixo em centavos.",
+});
+Object.assign(ZH_STRINGS, {
+  "hud.phone": "手机",
+  "hud.look": "拖动或用 WASD 环顾。点按或按空格键开包。Q / E 切换，B 购买。",
+  "hud.inspect": "逐枚查看",
+  "hud.inspectHint": "选择标记，逐枚收集硬币，关闭自动整卷收取。",
+  "counter.skip": "跳过今天",
+  "pack.kozdra.name": "科兹德拉包",
+  "pack.kozdra.desc":
+    "用胶带捆在一起的五枚硬币。包越小，每枚硬币出现标记的概率越高。",
+  "pack.kozdra.role": "寻找标记",
+  "branch.counter.title": "柜台升级",
+  "branch.counter.copy": "每开一包获得1 MP。使用红色按钮开包不消耗能量。",
+  "mastery.up.bigRedButton.name": "大红按钮",
+  "mastery.up.bigRedButton.desc":
+    "替换开包按钮，一次打开库存总数的20%（向上取整），优先打开所选类型。",
+  "mastery.up.biggerRedButton.name": "超大红按钮",
+  "mastery.up.biggerRedButton.desc": "一次打开所有库存包。",
+  "mastery.up.guiltyPockets.name": "有罪的口袋",
+  "mastery.up.guiltyPockets.desc":
+    "一次最多购买2、5、10、25或50包。红包仍有限制。",
+  "mastery.up.dividendDeliveries.name": "每日分红",
+  "mastery.up.dividendDeliveries.desc":
+    "每天结束时获得现金余额的5%，向下取整到美分。",
+});
+Object.assign(KO_STRINGS, {
+  "hud.phone": "휴대폰",
+  "hud.look":
+    "드래그 또는 WASD로 둘러보고 탭이나 스페이스로 개봉하세요. Q / E로 팩을 바꾸고 B로 구매합니다.",
+  "hud.inspect": "페니 하나씩 살피기",
+  "hud.inspectHint":
+    "롤 전체를 자동으로 수집하는 대신 마크를 고르고 동전을 하나씩 보관합니다.",
+  "counter.skip": "하루 건너뛰기",
+  "pack.kozdra.name": "코즈드라 팩",
+  "pack.kozdra.desc":
+    "테이프로 묶은 동전 5개. 팩이 작을수록 동전마다 표식 확률이 높습니다.",
+  "pack.kozdra.role": "표식 사냥",
+  "branch.counter.title": "카운터 업그레이드",
+  "branch.counter.copy":
+    "팩마다 1 MP를 얻습니다. 빨간 버튼은 에너지 없이 팩을 엽니다.",
+  "mastery.up.bigRedButton.name": "큰 빨간 버튼",
+  "mastery.up.bigRedButton.desc":
+    "한 버튼으로 보유 팩의 20%를 올림하여 엽니다. 선택한 종류부터 엽니다.",
+  "mastery.up.biggerRedButton.name": "더 큰 빨간 버튼",
+  "mastery.up.biggerRedButton.desc": "보유 팩을 모두 한 번에 엽니다.",
+  "mastery.up.guiltyPockets.name": "죄 많은 주머니",
+  "mastery.up.guiltyPockets.desc":
+    "한 번에 최대 2, 5, 10, 25, 50팩을 구매합니다. 빨간 팩 제한은 유지됩니다.",
+  "mastery.up.dividendDeliveries.name": "배당금 배달",
+  "mastery.up.dividendDeliveries.desc":
+    "하루가 끝날 때 현금의 5%를 받습니다. 1센트 미만은 버립니다.",
+});
+
 Object.assign(STRINGS, {
   "en-US": STRINGS.en,
   "en-GB": STRINGS.en,
@@ -11134,6 +11432,10 @@ function paintPackIcons(root) {
     const P = PACK_SPRITES[cv.dataset.packIcon] || PACK_SPRITES.standard;
     const c = cv.getContext("2d");
     c.imageSmoothingEnabled = false;
+    if (P.deco === "tape") {
+      c.drawImage(getRollSheet("kozdra"), 17, 9, 31, 26, 2, 0, 22, 18);
+      return;
+    }
     c.fillStyle = P.ink;
     c.fillRect(2, 4, 22, 11);
     c.fillStyle = P.paper;
@@ -11153,6 +11455,495 @@ function paintPackIcons(root) {
 }
 
 // -------------------------------------------------------------------------
+
+// Scales with both the top bar and prices in the upgrade tree.
+function masteryStar() {
+  return `<svg class="mp-star" aria-hidden="true" viewBox="0 0 48 46">
+    <path fill="#e88e20" stroke="#29141a" stroke-width="2" stroke-linejoin="round" d="M24 1 31 14 47 17 36 29 38 45 24 38 10 45 12 29 1 17 17 14Z"/>
+    <path fill="#ffdc4e" d="M24 4 30 16 44 18 34 27 36 41 24 34 12 41 14 27 4 18 18 16Z"/>
+    <path fill="#fff8a5" d="M24 4 24 17 5 18 18 16Z"/>
+    <path fill="#32161b" d="M12 19h4l2 5 2-5h4v12h-3v-7l-2 5h-2l-2-5v7h-3zM26 19h8l2 2v5l-2 2h-5v3h-3zm3 3v3h4v-3z" fill-rule="evenodd"/>
+  </svg>`;
+}
+// Low-poly opening shot. Model coordinates are in the plane of the table,
+// with +z toward the player. The small range of head motion lets us paint
+// back to front without a depth buffer. No animation touches gameplay RNG.
+function createRaymondScene(canvas, atTable = false) {
+  const ctx = canvas.getContext("2d");
+  const backdrop = document.createElement("canvas");
+  const sky = backdrop.getContext("2d");
+  let width = 0,
+    height = 0,
+    scale = 1,
+    horizon = 0;
+  let time = 0,
+    lastDraw = -1;
+  const still =
+    G.settings.reduceMotion ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const { sin, cos, PI } = Math;
+
+  function polygon(c, color, points) {
+    c.beginPath();
+    for (const [x, y] of points) c.lineTo(x, y);
+    c.closePath();
+    c.fillStyle = c.strokeStyle = color;
+    c.fill();
+    c.stroke();
+  }
+
+  function paintLandscape() {
+    const random = new SeededStream(7517);
+    const r = () => random.random();
+    backdrop.width = canvas.width;
+    backdrop.height = canvas.height;
+    const half = width / (2 * scale);
+    const top = -horizon / scale;
+    sky.setTransform(scale, 0, 0, scale, width / 2, horizon);
+    sky.lineWidth = 0.55;
+    const sunset = sky.createLinearGradient(0, top, 0, 140);
+    sunset.addColorStop(0, "#14112c");
+    sunset.addColorStop(0.34, "#67223b");
+    sunset.addColorStop(0.7, "#ed5333");
+    sunset.addColorStop(1, "#ffb447");
+    sky.fillStyle = sunset;
+    sky.fillRect(-half, top, 2 * half, height / scale);
+    const sunX = -Math.min(half * 0.61, atTable ? 650 : 395);
+    const sunY = Math.min(-105, top * 0.52);
+    const glow = sky.createRadialGradient(sunX, sunY, 50, sunX, sunY, 320);
+    glow.addColorStop(0, "#ffac56");
+    glow.addColorStop(1, "#ff5d2800");
+    sky.fillStyle = glow;
+    sky.fillRect(-half, top, 2 * half, height / scale);
+    sky.beginPath();
+    sky.arc(sunX, sunY, 80, 0, 2 * PI);
+    sky.fillStyle = "#ffdf85";
+    sky.fill();
+    for (let i = 0; i < 30; i++) {
+      const x = (r() * 2 - 1) * half,
+        y = top + r() * (100 - top),
+        w = 30 + r() * 230;
+      polygon(sky, "#ef645435", [
+        [x - w, y],
+        [x, y - 10 * r()],
+        [x + w, y],
+        [x + 20, y + 4],
+      ]);
+    }
+    for (let layer = 0; layer < 3; layer++) {
+      const color = ["#a34040", "#592337", "#281830"][layer];
+      for (let x = -half - 150; x < half + 180; x += 70) {
+        const y = 55 + layer * 55 - 125 * r();
+        polygon(sky, color, [
+          [x - 195, 215],
+          [x, y],
+          [x + 250, 215],
+        ]);
+      }
+      for (let x = -half; x < half; x += 6 + r() * 17) {
+        const h = 52 + r() * 95 + layer * 16;
+        const y = 145 + layer * 28 + r() * 16;
+        for (let j = 0; j < 4; j++) {
+          const w = h * (0.06 + j * 0.029),
+            tip = y - h + j * h * 0.19;
+          polygon(sky, color, [
+            [x, tip],
+            [x - w, tip + h * 0.43],
+            [x, tip + h * 0.35],
+            [x + w, tip + h * 0.43],
+          ]);
+        }
+      }
+    }
+    sky.fillStyle = "#180e1d";
+    sky.fillRect(-half, 180, half * 2, 350);
+    // Countertop, receding seams and uneven streaks of grain.
+    polygon(sky, "#8b3b24", [
+      [-half, 214],
+      [half, 214],
+      [half, 500],
+      [-half, 500],
+    ]);
+    for (let i = 0; i < 170; i++) {
+      const x = (2 * r() - 1) * half,
+        y = 215 + r() * 255;
+      polygon(sky, i % 2 ? "#622521" : "#ac4825", [
+        [x, y],
+        [x + r() * 200, y + 1],
+        [x + 20, y + 3],
+      ]);
+    }
+    for (const y of [214, 245, 300, 382]) {
+      sky.fillStyle = "#401823";
+      sky.fillRect(-half, y, 2 * half, 4);
+      sky.fillStyle = "#ff9951";
+      sky.fillRect(-half, y + 4, 2 * half, 1);
+    }
+    for (let i = 0; i < (atTable ? 58 : 25); i++) {
+      const x = (r() * 2 - 1) * half,
+        y = 230 + r() * (atTable ? 220 : 80);
+      const stack = i % 4 ? 1 : 5;
+      for (let j = 0; j < stack; j++) {
+        for (const [dy, color] of [
+          [4, "#4f1921"],
+          [2, "#c05929"],
+          [0, "#ffbf60"],
+          [-1, "#ea8237"],
+        ]) {
+          sky.fillStyle = color;
+          sky.beginPath();
+          sky.ellipse(
+            x,
+            y + dy - j * 4,
+            dy < 0 ? 10 : 14,
+            dy < 0 ? 3 : 5,
+            0,
+            0,
+            2 * PI,
+          );
+          sky.fill();
+        }
+      }
+    }
+  }
+
+  // Each face is mirrored across the muzzle. A copper rim catches sunset
+  // on the left cheek, with cooler fill on the far side.
+  function drawBear(t, speaking) {
+    const breath = sin(t * 1.8);
+    const lean = still || atTable ? 1 : 1 - Math.exp(-t * 1.1);
+    const yaw = 0.022 * sin(0.95 * t) + 0.19 * (1 - lean);
+    const pitch = 0.023 * breath + 0.12 * (1 - lean);
+    const blink = still
+      ? 1
+      : Math.min(1, Math.abs(((t + 1.4) % 5.3) - 4.9) * 11);
+    const jaw = speaking && !still ? 8 + 7 * sin(t * 22) : 0;
+    const cy = cos(yaw),
+      sy = sin(yaw),
+      cp = cos(pitch),
+      sp = sin(pitch);
+    const project = ([x, y, z = 0]) => {
+      const depth = cy * z - sy * x;
+      const perspective = 1000 / (1100 - 100 * lean - cp * depth - y * sp);
+      return [
+        (cy * x + sy * z) * perspective,
+        (cp * y - sp * depth) * perspective + breath * 3,
+      ];
+    };
+    ctx.lineWidth = 0.85;
+    ctx.lineJoin = "round";
+    for (const s of [-1, 1]) {
+      const flank = (color, ...points) =>
+        polygon(
+          ctx,
+          color,
+          points.map(([x, y]) => [x * s, y]),
+        );
+      const shoulder = -42 + breath * 5;
+      flank(
+        "#1c101c",
+        [0, -90],
+        [228, shoulder],
+        [324, 22],
+        [385, 143],
+        [390, 215],
+        [0, 215],
+      );
+      flank(
+        s < 0 ? "#e46931" : "#642734",
+        [0, -90],
+        [227, shoulder - 7],
+        [328, 21],
+        [384, 138],
+        [265, 41],
+      );
+      flank(
+        s < 0 ? "#773029" : "#422037",
+        [0, -90],
+        [227, shoulder],
+        [323, 22],
+        [212, 130],
+      );
+      flank("#381925", [323, 22], [376, 144], [229, 85], [163, 179], [211, 39]);
+      flank("#241322", [225, 79], [327, 94], [308, 165], [153, 215]);
+      flank("#100c18", [0, 115], [201, 63], [158, 215], [0, 215]);
+      // Claws planted on the wood.
+      flank("#451c20", [149, 227], [355, 212], [395, 240], [215, 247]);
+      for (let i = 0; i < 4; i++) {
+        const x = 315 - 43 * i,
+          y = 204 + sin(i * 1.2) * 12;
+        flank(
+          "#1a0e1a",
+          [x - 31, y + 19],
+          [x - 38, y - 43],
+          [x - 8, y - 86],
+          [x + 31, y - 65],
+          [x + 46, y - 7],
+          [x + 30, y + 17],
+        );
+        flank(
+          s < 0 ? "#823c2b" : "#522330",
+          [x - 33, y - 44],
+          [x - 8, y - 83],
+          [x + 30, y - 64],
+          [x + 11, y - 26],
+        );
+        flank("#47202a", [x - 33, y - 44], [x + 11, y - 26], [x - 20, y + 9]);
+        flank(
+          "#aa7251",
+          [x - 20, y - 5],
+          [x + 5, y - 20],
+          [x + 19, y + 4],
+          [x - 12, y + 36],
+        );
+        flank("#ffcf88", [x - 20, y - 5], [x + 5, y - 20], [x - 12, y + 36]);
+      }
+    }
+    for (const s of [-1, 1]) {
+      const face = (color, ...verts) =>
+        polygon(
+          ctx,
+          color,
+          verts.map(([x, y, z]) => project([x * s, y, z])),
+        );
+      const light = s < 0;
+      const rim = light ? "#ff9d4d" : "#ad4440";
+      const fur = light ? "#974029" : "#592333";
+      const mid = light ? "#743128" : "#48202c";
+      const shade = light ? "#401b20" : "#2f1627";
+      // Round ears with recessed inner shells.
+      const ear = [
+        [95, -155],
+        [114, -206],
+        [158, -226],
+        [196, -220],
+        [224, -190],
+        [230, -146],
+        [209, -109],
+        [159, -95],
+      ];
+      face(rim, ...ear);
+      face(fur, ...ear.map(([x, y]) => [x - 3, y + 6, 4]));
+      face(
+        shade,
+        [115, -147, 8],
+        [139, -193, 10],
+        [175, -204, 10],
+        [203, -177, 9],
+        [204, -145, 9],
+        [180, -115, 9],
+      );
+      face(
+        "#251422",
+        [145, -189, 12],
+        [183, -176, 14],
+        [201, -141, 10],
+        [170, -119, 10],
+      );
+      const crown = [0, -200, 12],
+        temple = [102, -175, 22],
+        brow = [126, -93, 77];
+      const center = [0, -112, 93],
+        bridge = [0, -21, 110],
+        edge = [181, -110, 19],
+        cheek = [203, 3, 17];
+      const tuft = [226, 60, 10],
+        chin = [0, 175, 50],
+        jowl = [120, 128, 55],
+        side = [175, 91, 37];
+      face(
+        shade,
+        crown,
+        temple,
+        edge,
+        cheek,
+        tuft,
+        side,
+        [188, 126, 21],
+        jowl,
+        [113, 165, 37],
+        chin,
+        [0, 0, 50],
+      );
+      face(
+        rim,
+        [0, -208, 12],
+        [104, -183, 22],
+        [186, -114, 19],
+        [213, 5, 17],
+        cheek,
+        edge,
+        temple,
+        crown,
+      );
+      face(fur, crown, temple, center);
+      face(light ? "#ae512c" : "#73302b", center, temple, brow);
+      face(mid, temple, edge, brow);
+      face(fur, brow, edge, cheek);
+      face(shade, center, brow, bridge);
+      face(mid, [0, -136, 80], [43, -102, 95], bridge);
+      face(light ? "#56211f" : "#341825", brow, cheek, [141, 23, 74]);
+      face(fur, cheek, tuft, [141, 23, 74]);
+      face(mid, [141, 23, 74], tuft, side);
+      face(mid, side, [188, 126, 21], [110, 87, 66]);
+      face(shade, [141, 23, 74], side, [110, 87, 66]);
+      face("#20111c", [141, 23, 74], [110, 87, 66], jowl, chin, bridge);
+      // Swept brow and unbroken eye contact.
+      face(
+        "#150e19",
+        bridge,
+        [16, -45, 102],
+        [146, -69, 71],
+        [141, 23, 74],
+        [70, 66, 93],
+      );
+      face(
+        mid,
+        [0, -79, 100],
+        [36, -62, 116],
+        [143, -107, 80],
+        [119, -60, 100],
+        [29, -24, 119],
+      );
+      face(
+        "#230f18",
+        [0, -36, 117],
+        [29, -39, 124],
+        [134, -80, 95],
+        [104, -43, 115],
+        [35, -16, 116],
+      );
+      const eyeY = -25;
+      ctx.shadowColor = "#ff4312";
+      ctx.shadowBlur = 16 * scale;
+      face(
+        "#ffb132",
+        [39, -23, 121],
+        [102, -46, 115],
+        [94, eyeY + 11 * blink - 8, 117],
+        [65, eyeY + 14 * blink, 120],
+      );
+      ctx.shadowBlur = 0;
+      if (blink > 0.4) {
+        face(
+          "#fff5b9",
+          [48, -24, 124],
+          [93, -40, 118],
+          [85, -21, 121],
+          [64, -15, 122],
+        );
+        face(
+          "#210f18",
+          [61, -31, 124],
+          [76, -36, 124],
+          [75, -19, 124],
+          [67, -14, 124],
+          [60, -21, 124],
+        );
+        face(
+          "#fffde9",
+          [65, -30, 125],
+          [71, -31, 125],
+          [71, -25, 125],
+          [65, -24, 125],
+        );
+      }
+      // Lower jaw swings independently of the upper canines.
+      face(
+        "#341624",
+        [0, 100, 108],
+        [93, 81, 100],
+        [77, 134 + jaw, 90],
+        [40, 161 + jaw, 77],
+        [0, 172 + jaw, 75],
+      );
+      face(
+        "#100a13",
+        [0, 68, 144],
+        [98, 95, 115],
+        [72, 123 + jaw, 115],
+        [0, 118 + jaw, 130],
+      );
+      face("#eed4a4", [54, 89, 135], [77, 91, 126], [63, 123, 134]);
+      face("#b47752", [65, 89, 135], [77, 91, 126], [63, 123, 134]);
+      face(
+        "#995134",
+        [0, 118 + jaw, 123],
+        [59, 125 + jaw, 110],
+        [38, 140 + jaw, 110],
+        [0, 148 + jaw, 97],
+      );
+      // Tapered muzzle and the large wet nose.
+      const nose = [0, 56, 181],
+        lip = [0, 84, 149],
+        whisker = [78, 36, 129],
+        corner = [100, 99, 107];
+      face(light ? "#dc8443" : "#ba623f", bridge, [42, -2, 130], whisker, nose);
+      face(light ? "#ffb35c" : "#d68148", nose, whisker, [52, 73, 151], lip);
+      face(light ? "#b46438" : "#9c4934", whisker, corner, [52, 73, 151]);
+      face("#7e3a2d", lip, [52, 73, 151], corner, [28, 84, 146]);
+      face(
+        "#120e19",
+        [0, 10, 184],
+        [35, 12, 174],
+        [47, 29, 173],
+        [26, 55, 178],
+        [0, 66, 181],
+      );
+      face("#513139", [0, 10, 184], [35, 12, 174], [44, 24, 174], [0, 21, 191]);
+      face("#221621", [0, 21, 191], [44, 24, 174], [26, 55, 178], [0, 66, 181]);
+      face(
+        "#090913",
+        [10, 44, 192],
+        [24, 30, 185],
+        [36, 32, 181],
+        [26, 47, 184],
+      );
+      if (light)
+        face(
+          "#ea8752",
+          [0, 11, 185],
+          [34, 13, 176],
+          [22, 17, 184],
+          [0, 16, 189],
+        );
+    }
+  }
+
+  return (dt, speaking) => {
+    time += dt / 1000;
+    if (!still && time - lastDraw < (atTable ? 1 / 12 : 1 / 30)) return;
+    const ratio = Math.min(
+      window.devicePixelRatio || 1,
+      2,
+      2000 / Math.max(1, canvas.clientWidth),
+    );
+    const w = Math.round(canvas.clientWidth * ratio),
+      h = Math.round(canvas.clientHeight * ratio);
+    if (!w || !h) return;
+    if (w !== width || h !== height) {
+      width = canvas.width = w;
+      height = canvas.height = h;
+      scale = atTable ? h / 715 : Math.min(h / 550, w / 505);
+      horizon = atTable ? 255 * scale : h - 296 * scale;
+      paintLandscape();
+    } else if (still) return;
+    lastDraw = time;
+    ctx.drawImage(backdrop, 0, 0);
+    ctx.save();
+    ctx.translate(width / 2, horizon);
+    ctx.scale(scale, scale);
+    drawBear(time, speaking);
+    // Floating sparks at different depths.
+    for (let i = 0; i < 58; i++) {
+      const x = ((((i * 0.618) % 1) - 0.5) * width) / scale + sin(i + time) * 9;
+      const y = 225 - ((i * 91 + time * (11 + (i % 18))) % (height / scale));
+      ctx.fillStyle = i % 3 ? "#ffb45a95" : "#ffda82";
+      ctx.fillRect(x, y, 1 + (i % 3), 2 + (i % 3));
+    }
+    ctx.restore();
+  };
+}
 // 2D sprite: procedurally drawn penny-roll-cracking sprite sheet
 // -------------------------------------------------------------------------
 const SPR = { fw: 64, fh: 44, frames: 12 };
@@ -11171,6 +11962,18 @@ const PACK_SPRITES = {
     coinHi: "#ffd9a0",
     spark: "#fff2a8",
     deco: "none",
+  },
+  kozdra: {
+    paper: "#a8b9c5",
+    shade: "#53657b",
+    hi: "#eaf7ff",
+    band: "#718497",
+    ink: "#14111d",
+    coin: "#ec8c44",
+    coinD: "#85351d",
+    coinHi: "#ffce76",
+    spark: "#fff9c4",
+    deco: "tape",
   },
   lucky: {
     paper: "#c9a86a",
@@ -11347,8 +12150,54 @@ function buildRollSheet(packKey) {
     px(f, x - r + 2, y - r + 2, 2, 2, P.coinHi);
   }
 
+  // Five thick copper rims are visible at the torn ends of the tape.
+  function drawBundle(f, y, x) {
+    for (let i = 0; i < 5; i++) {
+      const left = x + i * 4;
+      px(f, left, y + 2, 6, 15, P.ink);
+      px(f, left + 1, y, 4, 19, P.ink);
+      px(f, left + 1, y + 2, 4, 14, P.coinD);
+      px(f, left + 2, y + 1, 2, 17, P.coin);
+      px(f, left + 2, y + 3, 2, 3, P.coinHi);
+    }
+    px(f, x + 19, y + 3, 6, 13, P.ink);
+    px(f, x + 19, y + 4, 5, 11, P.coin);
+    px(f, x + 19, y + 6, 4, 7, P.coinD);
+    px(f, x + 20, y + 8, 2, 4, P.coinHi);
+    for (let row = 0; row < 21; row++) {
+      const start = x + 3 + Math.floor(row / 5) - (row % 4 === 0 ? 1 : 0);
+      px(f, start - 1, y - 1 + row, 14, 1, P.ink);
+      px(
+        f,
+        start,
+        y - 1 + row,
+        12,
+        1,
+        row < 2 || row > 15 ? P.shade : row < 6 ? P.hi : P.paper,
+      );
+      if (row % 4 === 0) px(f, start, y - 1 + row, 11, 1, P.band);
+    }
+    px(f, x + 7, y + 5, 8, 10, P.paper);
+    px(f, x + 8, y + 6, 1, 8, P.ink);
+    for (let i = 0; i < 4; i++) {
+      px(f, x + 9 + i, y + 9 - i, 2, 1, P.ink);
+      px(f, x + 9 + i, y + 10 + i, 2, 1, P.ink);
+    }
+    px(f, x + 15, y + 14, 6, 2, P.shade);
+    px(f, x + 20, y + 12, 2, 3, P.hi);
+  }
+
   const cy = 18;
   for (let f = 0; f < SPR.frames; f++) {
+    if (P.deco === "tape" && f < 7) {
+      px(f, 18, 35, 29, 3, "#190d1677");
+      const x = 20 + [0, 0, 0, 0, -1, 1, -1][f];
+      drawBundle(f, 12 + [0, -1, 0, 1, 1, 0, 0][f], x);
+      if (f >= 4)
+        for (let i = 0; i < (f - 3) * 6; i++)
+          px(f, x + 10 + (i % 6 < 3 ? 0 : 2), 11 + i, f - 3, 1, P.ink);
+      continue;
+    }
     // ground shadow
     px(f, 10, cy + 16, 44, 3, "rgba(0,0,0,0.35)");
     if (f <= 3) {
@@ -11384,8 +12233,17 @@ function buildRollSheet(packKey) {
       // halves fly apart, coins spill
       const k = f - 7; // 0..4
       const gap = 4 + k * 5;
-      drawHalf(f, 9 - gap, cy - k, 22, false);
-      drawHalf(f, 33 + gap, cy - k, 22, true);
+      if (P.deco === "tape") {
+        for (const side of [-1, 1]) {
+          const x = 28 + side * (gap + 4);
+          px(f, x, cy - 5 - k, 8, 19, P.shade);
+          px(f, x + 1, cy - 4 - k, 6, 13, P.paper);
+          px(f, x + 1, cy - 2 - k, 6, 3, P.hi);
+        }
+      } else {
+        drawHalf(f, 9 - gap, cy - k, 22, false);
+        drawHalf(f, 33 + gap, cy - k, 22, true);
+      }
       drawPenny(f, 32, cy + 4 + k * 3, 4);
       drawPenny(f, 26 - k * 2, cy + 6 + k * 2, 3);
       drawPenny(f, 38 + k * 2, cy + 7 + k * 2, 3);
@@ -11866,7 +12724,9 @@ function buyPackMasteryUpgrade(key) {
   if (key === "redGoalRisk") G.weeklyGoal = calculateCurrentWeeklyGoal();
   play("buy");
   if (redCost > 0) moneyBurst();
-  toast(`${def.name} ${def.max ? "unlocked" : `stack ${level + 1}`}.`);
+  toast(
+    `${t(`mastery.up.${key}.name`)} ${def.max === 1 ? t("tree.unlocked") : `${level + 1}${def.max ? "/" + def.max : ""}`}`,
+  );
   scheduleSave();
   refreshAll();
 }
@@ -13499,6 +14359,8 @@ function packUnlocked(key) {
 // what keeps the Pack achievement reachable across the whole run.
 function packSampleAvailable(key) {
   if (!PACKS[key] || !packUnlocked(key)) return false;
+  // The taped starter bundle is handed over when signing the contract.
+  if (key === "kozdra") return false;
   return !(
     G.stats &&
     G.stats.packSamplesClaimedThisRun &&
@@ -13516,6 +14378,7 @@ function packLockLabel(key) {
 }
 function packCost(key) {
   const pk = PACKS[key] || PACKS.standard;
+  if (key === "kozdra") return pk.cost;
   // BREAK THE GAME BUTTON deliberately converts Red Packs from red currency
   // to their enormous cash capstone price. Check that override before the
   // normal non-cash early return, or the currency changes while the $0.02
@@ -13584,7 +14447,10 @@ function packEconomyReport(key, context = {}) {
       : key === "lawsuit"
         ? Math.max(pack.cost, Math.round(goal * LAWSUIT_GOAL_COST_RATE))
         : pack.cost;
-  const cost = Math.max(1, Math.round(baseCost * modifierPackCost));
+  const cost =
+    key === "kozdra"
+      ? pack.cost
+      : Math.max(1, Math.round(baseCost * modifierPackCost));
   const ratio = Number(pack.expectedReturnRatio) || 1;
   return {
     id: key,
@@ -14545,6 +15411,18 @@ const topbar = document.getElementById("topbar");
 const tabrow = document.getElementById("tabrow");
 // Keep the persistent top bar and tab navigation synchronized with game state.
 // Individual screen renderers remain responsible for their own content.
+function paintDayClock() {
+  const clock = topbar.querySelector("#day-clock");
+  if (!clock) return;
+  const seconds = Math.ceil(G.dayRemainingMs / 1000);
+  clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  clock.classList.toggle("urgent", seconds <= 15);
+  clock.style.setProperty(
+    "--remaining",
+    `${(G.dayRemainingMs / DAY_DURATION_MS) * 100}%`,
+  );
+}
+
 function renderTopbar() {
   const brandText = "RAYMOND'S PENNY QUEST";
   const brandWave = [...brandText]
@@ -14579,18 +15457,32 @@ function renderTopbar() {
         <span class="chip-sep"></span>
         <span class="chip-red" data-tutorial-target="red-pennies">${pixelIcon("redpenny", 1)} ${G.redPennies}</span>
       </div>
-      <div class="chip">${icon("calendar")} Wk ${G.week}·D${G.day}/${DAYS_PER_WEEK}
+      <div class="chip chip-date">${icon("calendar")} Wk ${G.week}·D${G.day}/${DAYS_PER_WEEK}
         <span class="chip-sep"></span>
         ${icon("energy")} ${G.energy}/${currentEnergyMax()}
         <span class="weekbar"><div class="${G.energy < minimumOwnedPackEnergy() ? "low" : ""}" style="width:${Math.min(100, (G.energy / currentEnergyMax()) * 100)}%"></div></span>
       </div>
       <div class="chip chip-packs" data-tutorial-target="mp" title="Every opened pack earns one spendable Pack Mastery Point">
-        ${icon("pack")} Packs: ${Object.values(G.packs).reduce((a, b) => a + b, 0)}
+        ${icon("pack")} ${Object.values(G.packs).reduce((a, b) => a + b, 0)}
         <span class="chip-sep"></span>
-        MP: ${Math.max(0, Math.floor(Number(G.packMasteryPoints) || 0))}
+        <button class="mp-balance" type="button" aria-label="${G.packMasteryPoints} Pack Mastery Points · ${escapeHtml(t("tree.cat.mastery"))}">
+          ${masteryStar()} ${Math.max(0, Math.floor(Number(G.packMasteryPoints) || 0))}
+        </button>
+      </div>
+      <div class="day-controls">
+        <span id="day-clock" role="timer" aria-label="Time left today"></span>
+        <button id="btn-end-day" type="button">${escapeHtml(t("counter.skip"))} ▶▶</button>
       </div>
       ${G.debt > 0 ? `<div class="chip debt">DEBT: ${fmt$(G.debt)}</div>` : ""}`;
   paintIcons(topbar);
+  paintDayClock();
+  topbar.querySelector("#btn-end-day").addEventListener("click", skipDay);
+  topbar.querySelector(".mp-balance").addEventListener("click", () => {
+    if (!dayClockActive() || blockingModalIsOpen()) return;
+    treeCategory = "mastery";
+    if (gsm.is("run")) renderTree();
+    else tabrow.querySelector('[data-tab="tree"]')?.click();
+  });
 }
 
 function bindHorizontalScrollCues(
@@ -14636,6 +15528,7 @@ function bindHorizontalScrollCues(
 
 function renderTabs() {
   tabrow.innerHTML = "";
+  refreshPhoneLabels();
   tabrow.setAttribute("role", "tablist");
   if (gsm.is("lost") || gsm.is("menu")) return;
   let activeTab = null;
@@ -14693,10 +15586,13 @@ function renderTabs() {
         collectAllAndContinue(false);
         renderTopbar();
       }
-      gsm.setState(tab.state);
+      if (phone && tab.id === "tree") treeCategory = "mastery";
+      if (phone && tab.state === "counter" && gsm.is("counter")) setPhone("");
+      else gsm.setState(tab.state);
     });
     tabrow.appendChild(b);
   }
+  if (phone) return;
   bindHorizontalScrollCues(tabrow, tabrow.parentElement, "mobile-nav");
   // The phone layout uses a horizontal tab rail. State changes can be driven
   // by overlays and demo/deep links as well as taps, so focus scrolling alone
@@ -14827,7 +15723,7 @@ function renderMenu() {
   const scr = screensCtl.screens.menu;
   if (!scr || !scr.container) return;
   const el = scr.container.el;
-  renderMenuBackground();
+  if (!tableView) renderMenuBackground();
   el.querySelector("#main-menu-root").setAttribute(
     "aria-label",
     t("menu.aria"),
@@ -14866,6 +15762,7 @@ function renderMenu() {
   el.querySelector("#menu-settings").textContent = t("menu.settings");
   const note = scr.container.el.querySelector("#menu-save-note");
   if (note) {
+    note.hidden = !!tableView && !hasSave;
     note.textContent = hasSave
       ? t("menu.saveFound", { week: G.week, day: G.day })
       : t("menu.noSave");
@@ -15139,6 +16036,10 @@ const TREE_NODE_VISUALS = {
     superEnergyMan: "energy",
   },
   mastery: {
+    bigRedButton: "button",
+    biggerRedButton: "button",
+    guiltyPockets: "pack",
+    dividendDeliveries: "delivery",
     rubberBands: "rubber-band",
     box: "pack",
     uber: "delivery",
@@ -15225,7 +16126,7 @@ function renderTree() {
     supplies: Object.values(normalizeSupplyUpgrades(G.supplyUpgrades)).filter(
       (level) => level > 0,
     ).length,
-    mastery: ownedInBranches(["automation"]),
+    mastery: ownedInBranches(["counter", "automation"]),
     red: ownedInBranches(["red"]),
     dollars: Object.values(normalizeDollarTree(G.dollarTree)).filter(
       (level) => level > 0,
@@ -15251,7 +16152,8 @@ function renderTree() {
   const panel = el.querySelector("#tree-category-panel");
   if (treeCategory === "bucket") renderCopperBucketTree(panel);
   else if (treeCategory === "supplies") renderSupplyTree(panel);
-  else if (treeCategory === "mastery") renderMasteryTree(panel, ["automation"]);
+  else if (treeCategory === "mastery")
+    renderMasteryTree(panel, ["counter", "automation"]);
   else if (treeCategory === "red")
     renderMasteryTree(
       panel,
@@ -15271,7 +16173,7 @@ function renderTree() {
 }
 
 function treeHeader(kicker, title, copy, currency = "") {
-  return `<header class="tree-panel-head"><div><span>${escapeHtml(kicker)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></div>${currency ? `<strong>${escapeHtml(currency)}</strong>` : ""}</header>`;
+  return `<header class="tree-panel-head"><div><span>${escapeHtml(kicker)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></div>${currency ? `<strong>${currency.endsWith(" MP") ? masteryStar() : ""}${escapeHtml(currency)}</strong>` : ""}</header>`;
 }
 
 function renderCopperBucketTree(root) {
@@ -15561,17 +16463,27 @@ function renderMasteryTree(root, only, header) {
           const mpCost = masteryUpgradeCost(key);
           const buttonLabel = maxed
             ? escapeHtml(t("shop.owned"))
-            : `${mpCost} MP${redCost ? ` + ${icon("redpenny2")} ${redCost}` : ""}`;
+            : `${masteryStar()} ${mpCost} MP${redCost ? ` + ${icon("redpenny2")} ${redCost}` : ""}`;
           const action = `<button data-mastery-upgrade="${key}" ${maxed || !unlocked || G.packMasteryPoints < mpCost || G.redPennies < redCost ? "disabled" : ""}>${buttonLabel}</button>`;
           const at = masteryTierCoords(def.tier);
           const placement = at
             ? ` style="grid-column:${at.col};grid-row:${at.row};"`
             : "";
           const attrs = treeConnectionAttrs(key, def, placement);
-          const name = `${t(`mastery.up.${key}.name`)}${key === "freeCoffee" ? ` → ${t("tree.cat.supplies")}` : ""}${level ? ` [${level}]` : ""}`;
+          const rank =
+            key === "guiltyPockets"
+              ? ` [${level}/${def.max}]`
+              : level
+                ? ` [${level}]`
+                : "";
+          const name = `${t(`mastery.up.${key}.name`)}${key === "freeCoffee" ? ` → ${t("tree.cat.supplies")}` : ""}${rank}`;
           return treeNode(
             state,
-            def.branch ? def.branch.toUpperCase() : t("tree.system"),
+            branch === "counter"
+              ? t("tree.cat.mastery")
+              : def.branch
+                ? def.branch.toUpperCase()
+                : t("tree.system"),
             name,
             unlocked
               ? t(`mastery.up.${key}.desc`)
@@ -15641,6 +16553,7 @@ function renderClauseTree(root) {
 }
 // ---- COUNTER screen ----
 let counterIdleSprite = null;
+let drawCounterScene = null;
 screensCtl.registerScreen("counter", {
   validStates: ["counter"],
   create() {
@@ -15658,10 +16571,11 @@ screensCtl.registerScreen("counter", {
             </header>
             <div class="counter-stage">
               <div class="counter-preview">
+                <canvas id="counter-raymond" aria-hidden="true"></canvas>
                 <canvas id="counter-sprite" width="256" height="176" role="img" aria-label="Raymond waiting at the penny counter" class="counter-sprite"></canvas>
               </div>
               <div class="pack-picker">
-                <button id="pack-prev" class="pack-nav" aria-label="Previous penny roll pack">◀</button>
+                <button id="pack-prev" aria-keyshortcuts="Q" class="pack-nav" aria-label="Previous penny roll pack">◀</button>
                 <div id="pack-card" class="pixel-border pack-card">
                   <span id="pack-owned" class="pack-owned" aria-label="Packs owned">0</span>
                   <div id="pack-mastery" class="pack-mastery" aria-label="Pack mastery progress"></div>
@@ -15670,13 +16584,16 @@ screensCtl.registerScreen("counter", {
                   <div id="pack-lock" class="pack-card-lock"></div>
                   <div id="pack-desc" class="pack-card-desc"></div>
                 </div>
-                <button id="pack-next" class="pack-nav" aria-label="Next penny roll pack">▶</button>
+                <button id="pack-next" aria-keyshortcuts="E" class="pack-nav" aria-label="Next penny roll pack">▶</button>
               </div>
               <div class="counter-actions">
-                <button id="btn-buy-pack"></button>
-                <button id="btn-crack" class="counter-act-crack" data-tutorial-target="crack"></button>
+                <label class="pack-quantity is-hidden">
+                  <span></span>
+                  <select id="pack-quantity"></select>
+                </label>
+                <button id="btn-buy-pack" aria-keyshortcuts="B"></button>
+                <button id="btn-crack" aria-keyshortcuts="Space" class="counter-act-crack" data-tutorial-target="crack"></button>
                 <button id="btn-copper-god" class="counter-act-god"></button>
-                <button id="btn-end-day" class="counter-act-end"></button>
               </div>
             </div>
           </div>
@@ -15689,14 +16606,20 @@ screensCtl.registerScreen("counter", {
       .addEventListener("click", () => cyclePack(1));
     s.el
       .querySelector("#btn-buy-pack")
-      .addEventListener("click", () => buyPack(selPack));
+      .addEventListener("click", () =>
+        buyPack(selPack, Number(s.el.querySelector("#pack-quantity").value)),
+      );
+    s.el
+      .querySelector("#pack-quantity")
+      .addEventListener("change", renderCounter);
     s.el
       .querySelector("#btn-crack")
-      .addEventListener("click", () => crackRoll(selPack));
+      .addEventListener("click", () =>
+        redButtonUnlocked() ? crackStoredPacks() : crackRoll(selPack),
+      );
     s.el
       .querySelector("#btn-copper-god")
       .addEventListener("click", () => copperGodOpen(selPack));
-    s.el.querySelector("#btn-end-day").addEventListener("click", requestEndDay);
     s.el
       .querySelector("#btn-buyer-board")
       .addEventListener("click", openCollectionContracts);
@@ -15706,10 +16629,16 @@ screensCtl.registerScreen("counter", {
     return s;
   },
   show() {
+    if (!tableView)
+      drawCounterScene = createRaymondScene(
+        document.querySelector("#counter-raymond"),
+        true,
+      );
     renderCounter();
-    if (!G.settings.tutorialSeen) showTutorial();
+    if (!tableView && !G.settings.tutorialSeen) showTutorial();
   },
   hide() {
+    drawCounterScene = null;
     if (counterIdleSprite) {
       counterIdleSprite.stop();
       counterIdleSprite = null;
@@ -15725,8 +16654,8 @@ const TUTORIAL_STEPS = [
     targetName: "the weekly quota meter",
   },
   {
-    title: `${icon("pack")} MASTERY POINTS (MP)`,
-    body: "Every pack you open earns <b>1 MP</b>. Spend MP on permanent pack upgrades and the upgrade trees; unused MP stays with you.",
+    title: `${masteryStar()} PACK MASTERY POINTS (MP)`,
+    body: "Every pack you open earns <b>1 MP</b>. Tap the gold star to buy permanent upgrades like Guilty Pockets and the Big Red Button.",
     target: '[data-tutorial-target="mp"]',
     targetName: "the Pack Mastery Point counter",
   },
@@ -15741,12 +16670,12 @@ const TUTORIAL_STEPS = [
     body: "Banks still hand pennies out at face value. Raymond wants the old copper cents, key dates, and anything strange enough to sell for more.",
   },
   {
-    title: `${icon("pack")} BANK ROLLS`,
-    body: `Buy penny rolls for <b>$0.50</b> and crack them open. Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Other roll types show their own energy cost. When you're out of energy, END DAY and start fresh.`,
+    title: `${icon("pack")} TWO MINUTES A DAY`,
+    body: `Kozdra packs cost <b>5¢</b> for five pennies. Smaller packs have better mark odds per penny. Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Use <b>SKIP DAY</b> to refill early. At zero the clock collects your open pack and starts a new day.`,
   },
   {
     title: `${icon("penny")} READING PENNIES`,
-    body: "Every penny has a Year, Grade, one or more Marks, an Authenticator and market Demand. Read them one by one, or hit <b>COLLECT ALL</b> to skip ahead.",
+    body: "Every penny has a year, grade, authenticator and market demand. A rare mark can raise the price. Open Settings to inspect coins one by one.",
   },
   {
     title: `${icon("cash")} COPPER SPREAD`,
@@ -15759,12 +16688,7 @@ const TUTORIAL_STEPS = [
 let activeTutorialWrap = null;
 let activeTutorialCleanup = null;
 function blockingModalIsOpen() {
-  // Screen-owned modal markup (Raymond's intro) stays mounted permanently and
-  // can still have its old `.on` class during the synchronous intro → counter
-  // handoff. Real blocking modals are mounted directly in the overlay layer.
-  return [...document.querySelectorAll(".modal-wrap")].some(
-    (modal) => !modal.closest(".screen"),
-  );
+  return !!overlayRoot.querySelector(".modal-wrap");
 }
 function dismissTutorialForProgression() {
   if (!activeTutorialWrap) return false;
@@ -15916,7 +16840,8 @@ function showTutorial() {
     scheduleSave();
     if (crackFirstRoll) {
       if (!gsm.is("counter")) gsm.setState("counter");
-      crackRoll(selPack);
+      if (redButtonUnlocked()) crackStoredPacks();
+      else crackRoll(selPack);
     }
   };
   window.addEventListener("resize", positionCoachmark, { passive: true });
@@ -15971,8 +16896,6 @@ function renderCounter() {
       : 0;
   el.querySelector("#counter-title").textContent = t("counter.table");
   el.querySelector("#btn-copper-god").textContent = t("counter.copperGod");
-  el.querySelector("#btn-end-day").innerHTML =
-    `${escapeHtml(t("counter.endDay"))} ${icon("moon")}`;
   el.querySelector("#counter-stats-line").textContent = t("counter.stats", {
     opened: G.totalOpened,
     avg: fmt$(avg),
@@ -16032,13 +16955,13 @@ function renderCounter() {
   buyerBoard.classList.toggle("ready", buyerReady > 0);
   const avail = availablePacks();
   if (!avail.includes(selPack)) selPack = avail[0] || "standard";
-  // Week 1 has only Copper Gold: arrows that cycle back to the same pack are
-  // dead controls, so the carousel only appears once there's somewhere to go.
   const carousel = avail.length > 1;
   el.querySelector("#pack-prev").classList.toggle("is-hidden", !carousel);
   el.querySelector("#pack-next").classList.toggle("is-hidden", !carousel);
   const pk = PACKS[selPack] || PACKS.standard;
   const owned = G.packs[selPack] || 0;
+  const powered = redButtonUnlocked();
+  desk.classList.toggle("taped-pack", selPack === "kozdra");
   el.querySelector("#pack-card").style.background =
     `linear-gradient(135deg, ${pk.colors[0]}, ${pk.colors[1]})`;
   el.querySelector("#pack-name").textContent = packName(selPack);
@@ -16046,7 +16969,7 @@ function renderCounter() {
   ownedBadge.textContent = String(owned);
   ownedBadge.classList.toggle("empty", owned <= 0);
   el.querySelector("#pack-count").innerHTML =
-    `${escapeHtml(t("counter.packCount", { size: pk.size }))}${packEnergyCost(selPack)}${icon("energy")} ${escapeHtml(t("counter.toCrack"))}`;
+    `${escapeHtml(t("counter.packCount", { size: pk.size }))}${powered ? `+1 ${masteryStar()}` : `${packEnergyCost(selPack)}${icon("energy")} ${escapeHtml(t("counter.toCrack"))}`}`;
   const masteryOpened = Math.max(
     0,
     Number(G.packMastery && G.packMastery[selPack]) || 0,
@@ -16071,7 +16994,21 @@ function renderCounter() {
   masteryBar.innerHTML = `<i><b style="width:${masteryPct}%"></b></i>`;
   el.querySelector("#pack-card").dataset.mastery = String(masteryLevel);
   const buy = el.querySelector("#btn-buy-pack");
-  const cost = packCost(selPack);
+  const sizes = packBuySizes(selPack);
+  const quantity = el.querySelector("#pack-quantity");
+  const current = Number(quantity.value);
+  quantity.parentElement.classList.toggle("is-hidden", sizes.length < 2);
+  quantity.previousElementSibling.textContent = t(
+    "mastery.up.guiltyPockets.name",
+  );
+  quantity.innerHTML = sizes
+    .map(
+      (n) =>
+        `<option value="${n}" ${n === current ? "selected" : ""}>×${n}</option>`,
+    )
+    .join("");
+  const amount = Number(quantity.value);
+  const cost = packCost(selPack) * amount;
   const packMoney = packCurrency(selPack);
   // The Red-tree capstone deliberately changes this pack's currency. Replace
   // its usual “Paid in red” copy at the same compact decision point so the
@@ -16104,7 +17041,9 @@ function renderCounter() {
         ? escapeHtml(t("counter.lockedShort"))
         : selPack === "red" && !packAvailable
           ? escapeHtml(t("counter.buy", { price: redPackCooldownLabel() }))
-          : t("counter.buy", { price: priceLabel });
+          : t("counter.buy", {
+              price: amount > 1 ? `×${amount} · ${priceLabel}` : priceLabel,
+            });
   buy.disabled = !sample && !canBuy;
   buy.title =
     !sample && buyingLocked
@@ -16124,31 +17063,38 @@ function renderCounter() {
   crack.disabled = owned <= 0;
   crack.title = tooTired ? t("counter.tooTiredTitle") : "";
   crack.classList.toggle("tired", tooTired);
+  crack.classList.toggle("red-opener", powered);
+  if (powered) {
+    const plan = redButtonPlan();
+    const name = t(
+      plan.all
+        ? "mastery.up.biggerRedButton.name"
+        : "mastery.up.bigRedButton.name",
+    );
+    crack.innerHTML = `<span>${escapeHtml(name)}</span><strong>${plan.all ? 100 : 20}%</strong><span>${icon("pack")} ${plan.count} / ${plan.stored}</span>`;
+    crack.title = plan.entries
+      .map(([key, n]) => `${packName(key)} ×${n}`)
+      .join(" · ");
+    crack.classList.remove("tired");
+    crack.disabled = plan.count === 0;
+  }
   const god = el.querySelector("#btn-copper-god");
   god.classList.toggle(
     "is-hidden",
     !(
+      !powered &&
       packMasteryUpgradeLevel("copperGod") > 0 &&
       !buyingLocked &&
       packCurrency(selPack) === "cash"
     ),
   );
-  god.disabled = G.energy < packEnergyCost(selPack) || G.cash < cost;
-  // Nudge the player toward END DAY whenever nothing they own is crackable OR
-  // the selected pack is too pricey in energy to crack right now.
-  const cheapest = minimumOwnedPackEnergy();
-  const endDayBtn = el.querySelector("#btn-end-day");
-  const nudgeEndDay = tooTired || G.energy < cheapest;
-  endDayBtn.style.animation = nudgeEndDay ? "rollShake 0.8s infinite" : "";
-  endDayBtn.innerHTML = nudgeEndDay
-    ? `END DAY ${icon("moon")} (refill ${icon("energy")})`
-    : `END DAY ${icon("moon")}`;
-
+  god.disabled =
+    G.energy < packEnergyCost(selPack) || G.cash < packCost(selPack);
   if (counterIdleSprite && counterIdleSprite.pack !== selPack) {
     counterIdleSprite.stop();
     counterIdleSprite = null;
   }
-  if (!counterIdleSprite) {
+  if (!tableView && !counterIdleSprite) {
     counterIdleSprite = playSprite(el.querySelector("#counter-sprite"), {
       from: 0,
       to: 3,
@@ -16289,6 +17235,8 @@ screensCtl.registerScreen("open", {
     renderOpen();
   },
   hide() {
+    crackPlayer?.stop();
+    crackPlayer = null;
     clearTimeout(advanceTimer);
     clearTimeout(stampTimer);
   },
@@ -16307,6 +17255,10 @@ function openEls() {
 function renderOpen() {
   const scr = screensCtl.screens.open;
   if (!scr || !scr.container) return;
+  if (tableView && !G.settings.inspectRolls && G.openRoll) {
+    startTableCrack(G.openRoll);
+    return;
+  }
   const { empty, crack, active } = openEls();
   const el = openEls().el;
   el.querySelector("#open-empty-title").textContent = t("open.noRoll");
@@ -16356,17 +17308,16 @@ function paintCrackTitle() {
   title.dataset.locale = locale;
 }
 
-let crackPlaying = false;
+let crackPlayer = null;
 function startCrackAnimation() {
-  if (crackPlaying) return;
-  crackPlaying = true;
+  if (crackPlayer) return;
   comboCount = 0;
   paintCrackTitle();
   const canvas = openEls().el.querySelector("#crack-sprite");
   const packKey = G.openRoll ? G.openRoll.pack : "standard";
   const spr = PACK_SPRITES[packKey] || PACK_SPRITES.standard;
   play("pop");
-  playSprite(canvas, {
+  crackPlayer = playSprite(canvas, {
     from: 0,
     to: SPR.frames - 1,
     fps: packKey === "certified" ? 10 : packKey === "lucky" ? 16 : 13,
@@ -16381,7 +17332,7 @@ function startCrackAnimation() {
       }
     },
     onDone() {
-      crackPlaying = false;
+      crackPlayer = null;
       if (!G.openRoll) return;
       G.openRoll.phase = "reveal";
       revealPenny(0);
@@ -17251,13 +18202,20 @@ function cyclePack(dir) {
   const avail = availablePacks();
   const i = Math.max(0, avail.indexOf(selPack));
   selPack = avail[(i + dir + avail.length) % avail.length];
+  scheduleSave();
   play("pop");
   renderCounter();
 }
 
-function buyPack(key) {
+function packBuySizes(key) {
+  if (key === "red" || packSampleOffered(key) || packBuyingLocked()) return [1];
+  return POCKET_SIZES.slice(0, packMasteryUpgradeLevel("guiltyPockets") + 1);
+}
+
+function buyPack(key, quantity = 1) {
+  if (!packBuySizes(key).includes(quantity)) return;
   const pk = PACKS[key];
-  const cost = pk ? packCost(key) : 0;
+  const cost = pk ? packCost(key) * quantity : 0;
   const sample = pk && packSampleOffered(key);
   if (!pk || (!packUnlocked(key) && !sample)) {
     toast(
@@ -17299,7 +18257,7 @@ function buyPack(key) {
     if (G.cash < cost) return;
     G.cash -= cost;
   }
-  G.packs[key] = (G.packs[key] || 0) + 1;
+  G.packs[key] = (G.packs[key] || 0) + quantity;
   if (key === "red") G.redPackLastBought = { week: G.week, day: G.day };
   play("buy");
   moneyBurst();
@@ -17328,7 +18286,6 @@ function consumePack(key) {
 
 function openPackBatch(packKey, requested) {
   const key = PACKS[packKey] ? packKey : "standard";
-  const pk = PACKS[key];
   if (G.openRoll && G.openRoll.phase !== "done") return 0;
   const count = Math.max(
     0,
@@ -17339,27 +18296,79 @@ function openPackBatch(packKey, requested) {
     ),
   );
   if (!count) return 0;
+  return settlePackBatch([[key, count]], false);
+}
+
+// Allocate from a snapshot. A 20% press rounds once for the whole inventory,
+// and neither a saved wrapper nor a rank-up gift joins this press again.
+function redButtonPlan(firstKey = selPack) {
+  const all = packMasteryUpgradeHas("biggerRedButton");
+  const stored = Object.keys(PACKS).reduce(
+    (n, key) => n + (G.packs[key] || 0),
+    0,
+  );
+  const count = all ? stored : Math.ceil(stored / 5);
+  const entries = [];
+  let left = count;
+  for (const key of new Set([firstKey, ...Object.keys(PACKS)])) {
+    const take = Math.min(left, G.packs[key] || 0);
+    if (take > 0) entries.push([key, take]);
+    left -= take;
+    if (!left) break;
+  }
+  return { all, stored, count, entries };
+}
+
+function redButtonUnlocked() {
+  return (
+    packMasteryUpgradeHas("bigRedButton") ||
+    packMasteryUpgradeHas("biggerRedButton")
+  );
+}
+
+function crackStoredPacks() {
+  if (!redButtonUnlocked() || G.openRoll) return 0;
+  const plan = redButtonPlan();
+  if (!plan.count) return 0;
+  play("crack");
+  if (!tableView) copperExplosion(document.querySelector("#counter-sprite"));
+  return settlePackBatch(plan.entries, true);
+}
+
+function settlePackBatch(entries, powered) {
   let total = 0;
   let saved = 0;
+  let count = 0;
   const batch = { collected: [], setDeltas: [], red: 0, pipes: 0 };
-  batch.packKey = key;
-  batch.packCollectedCount = 0;
   const masteryGifts = {};
+  const beforeMP = G.packMasteryPoints;
+  const beforeErrors = G.weekStats.errors;
+  let pennyCount = 0;
   G.stats = normalizeStats(G.stats);
-  for (let opened = 0; opened < count; opened += 1) {
-    batch.packCollectedCount = 0;
-    G.energy = normalizeEnergy(G.energy - energySpent(packEnergyCost(key)));
-    maybeAutoCoffee(`pack ${PACKS[key].name}`);
-    if (consumePack(key)) saved += 1;
-    G.weekStats.rolls += 1;
-    G.stats = normalizeStats(G.stats);
+  for (const [key, amount] of entries) {
+    batch.packKey = key;
+    count += amount;
     G.stats.packTypesOpenedThisRun[key] = true;
-    if (recordPackOpen(key, false))
-      masteryGifts[key] = (masteryGifts[key] || 0) + 1;
-    const seed = rollRng.int(1, 2 ** 31 - 1);
-    const pennies = generateRoll(seed, G.upgrades, key);
-    applyPrincessDollarAuto(pennies, seed);
-    for (const penny of pennies) total += collectPenny(penny, batch).value;
+    for (let opened = 0; opened < amount; opened += 1) {
+      batch.packCollectedCount = 0;
+      if (!powered) {
+        G.energy = normalizeEnergy(G.energy - energySpent(packEnergyCost(key)));
+        maybeAutoCoffee(`pack ${PACKS[key].name}`);
+      }
+      if (consumePack(key)) saved += 1;
+      G.weekStats.rolls += 1;
+      if (recordPackOpen(key, false))
+        masteryGifts[key] = (masteryGifts[key] || 0) + 1;
+      const seed = rollRng.int(1, 2 ** 31 - 1);
+      const pennies = generateRoll(seed, G.upgrades, key);
+      applyPrincessDollarAuto(pennies, seed);
+      pennyCount += pennies.length;
+      for (const penny of pennies) total += collectPenny(penny, batch).value;
+      // Keep the eventual spread below the engine's argument limit even
+      // when a large stockpile contains thousands of full rolls.
+      if (batch.collected.length >= 2 * COLLECTION_MAX)
+        batch.collected = batch.collected.slice(-COLLECTION_MAX);
+    }
   }
   // Apply collection-wide work once per batch. Reversing preserves the same
   // newest-first order produced by repeated unshift calls in manual opening.
@@ -17371,6 +18380,7 @@ function openPackBatch(packKey, requested) {
   checkAchievements(true);
   play("win");
   const finds = [
+    powered ? `${masteryStar()} +${G.packMasteryPoints - beforeMP} MP` : "",
     batch.red ? `${icon("redpenny2")} ${batch.red}` : "",
     batch.pipes ? `${icon("pipe")} ${batch.pipes}` : "",
     saved ? `${icon("pack")} ${saved} saved` : "",
@@ -17380,10 +18390,28 @@ function openPackBatch(packKey, requested) {
   const masteryGiftLabel = Object.entries(masteryGifts)
     .map(([giftKey, amount]) => `${escapeHtml(PACKS[giftKey].name)} ×${amount}`)
     .join(" · ");
-  toast(
-    `${escapeHtml(PACKS[key].name)}: ${count} pack${count === 1 ? "" : "s"} opened for ${fmt$(total)}${finds ? ` · ${finds}` : ""}${masteryGiftLabel ? ` · MASTERY BREAKTHROUGH: ${masteryGiftLabel} added` : ""}.`,
-    { html: true },
-  );
+  let message = `${escapeHtml(powered ? t("tree.cat.mastery") : packName(entries[0][0]))}: ${count} pack${count === 1 ? "" : "s"} opened for ${fmt$(total)}${finds ? ` · ${finds}` : ""}${masteryGiftLabel ? ` · MASTERY BREAKTHROUGH: ${masteryGiftLabel} added` : ""}.`;
+  if (tableView && powered) {
+    tableView.crack(
+      pennyCount,
+      Array.from({ length: Math.min(batch.red, 110) }, (_, i) => i),
+      rollSummaryReducedMotion(),
+    );
+    showTableResult(
+      {
+        total,
+        count: pennyCount,
+        errors: G.weekStats.errors - beforeErrors,
+        mp: G.packMasteryPoints - beforeMP,
+      },
+      true,
+    );
+    message =
+      masteryGiftLabel || saved || batch.pipes
+        ? [finds, masteryGiftLabel].filter(Boolean).join(" · ")
+        : "";
+  }
+  if (message) toast(message, { html: true });
   scheduleSave();
   refreshAll();
   return count;
@@ -17499,6 +18527,7 @@ function crackRoll(packKey) {
   G.stats.packTypesOpenedThisRun[key] = true;
   G.weekStats.rolls += 1;
   const saved = consumePack(key);
+  const beforeMP = G.packMasteryPoints;
   recordPackOpen(key, true);
   const seed = rollRng.int(1, 2 ** 31 - 1);
   // Guarantee a memorable first crack (see generateWelcomeRoll). totalOpened is
@@ -17523,6 +18552,10 @@ function crackRoll(packKey) {
       html: true,
     });
   }
+  const autoPrincess =
+    !!tableView &&
+    !G.settings.inspectRolls &&
+    applyPrincessDollarAuto(pennies, seed);
   const huntStreak = advanceKeyHunt(pennies);
   if (huntStreak > 0)
     toast(
@@ -17552,7 +18585,8 @@ function crackRoll(packKey) {
     collected: [],
     collectedCents: 0,
     phase: "crack",
-    princessUsed: false,
+    masteryEarned: G.packMasteryPoints - beforeMP,
+    princessUsed: autoPrincess,
     keyDateToastPending: keyDateFound,
     welcomeCoachStep: firstEverCrack ? "next" : "",
     bestFindBefore: Math.max(0, Number(G.bestFind) || 0),
@@ -21578,6 +22612,7 @@ function renderSettings() {
     : "film";
 
   const gamePanel = `
+      ${tableView ? settingsToggleRow("set-inspect", G.settings.inspectRolls, t("hud.inspect"), t("hud.inspectHint")) : ""}
       <div style="font-family:'VT323';font-size:1.125rem;line-height:1.3;">
         ${escapeHtml(t("settings.redPennies"))} <b style="color:#cc3322;">${icon("redpenny2")} ${G.redPennies}</b> ${escapeHtml(t("settings.redPenniesNote", { mult: redPennyValueMult().toFixed(2) }))}<br>
         ${escapeHtml(t("settings.resetBonus"))} <b style="color:#cc3322;">${icon("redpenny2")} ${redPenniesOnReset()}</b>${G.debt > 0 ? escapeHtml(t("settings.clearDebtFirst", { amount: fmt$(G.debt) })) : ""}
@@ -21727,7 +22762,15 @@ function renderSettings() {
   const reset = body.querySelector("#set-reset");
   if (reset) reset.addEventListener("click", requestResetRun);
   const tut = body.querySelector("#set-tutorial");
-  if (tut) tut.addEventListener("click", showTutorial);
+  if (tut)
+    tut.addEventListener("click", () => {
+      if (phone && !phoneFromMenu) gsm.setState("counter");
+      showTutorial();
+    });
+  body.querySelector("#set-inspect")?.addEventListener("change", (event) => {
+    G.settings.inspectRolls = event.target.checked;
+    scheduleSave();
+  });
   const exportSave = body.querySelector("#set-export-save");
   if (exportSave) exportSave.addEventListener("click", downloadSaveBackup);
   const importSave = body.querySelector("#set-import-save");
@@ -21860,32 +22903,27 @@ const tw = new TypewriterDialogueManager({
   onWordRevealed: () => play("tick"),
 });
 
+let drawRaymondScene = null;
 screensCtl.registerScreen("intro", {
   validStates: ["intro"],
   create() {
     const s = makeScreen(overlayRoot);
     s.el.innerHTML = `
-        <div class="modal-wrap">
-          <div class="paper-bg pixel-border" style="max-width:35rem;width:100%;padding:1.25rem;">
-            <div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap;">
-              ${pixelIcon("raymond", 5)}
-              <div style="flex:1;min-width:13.75rem;">
-                <div style="font-family:'Press Start 2P';font-size:0.75rem;margin-bottom:0.75rem;color:#1a0f08;">RAYMOND THE BEAR</div>
-                <div id="intro-text" class="typewriter" style="color:#2a1a0f;min-height:5.625rem;"></div>
-                <div id="intro-buttons" style="display:flex;gap:0.625rem;margin-top:0.875rem;flex-wrap:wrap;align-items:center;width:100%;">
-                  <div id="intro-actions" style="display:flex;gap:0.625rem;flex-wrap:wrap;align-items:center;">
-                    <button id="intro-advance" type="button" style="display:none;"></button>
-                    <button id="intro-yes" type="button" style="display:none;background:var(--mint);">YES, I'M IN</button>
-                    <button id="intro-no" type="button" style="display:none;background:#ccc;" disabled title="Raymond doesn't accept no">NO</button>
-                  </div>
-                  <button id="intro-skip" type="button" aria-label="Skip Raymond's opening cutscene" style="margin-left:auto;background:#1a0f08;color:#f4e4bc;">SKIP CUTSCENE</button>
-                </div>
-                <div style="margin-top:0.625rem;font-size:0.875rem;opacity:.7;color:#2a1a0f;">Raymond slams one heavy paw onto a roll of pennies. The table shakes.</div>
+        <section class="intro-scene" aria-label="Raymond's offer">
+          <canvas id="intro-raymond" role="img" aria-label="A giant bear leans over the counter, glaring down at you."></canvas>
+          <div class="intro-dialogue">
+            <div class="intro-speaker">RAYMOND THE BEAR</div>
+            <div id="intro-text" class="typewriter" aria-live="polite"></div>
+            <div id="intro-buttons">
+              <div id="intro-actions">
+                <button id="intro-advance" type="button"></button>
+                <button id="intro-yes" type="button" style="display:none;">YES, I'M IN</button>
+                <button id="intro-no" type="button" style="display:none;" disabled title="Raymond doesn't accept no">NO</button>
               </div>
+              <button id="intro-skip" type="button" aria-label="Skip Raymond's opening cutscene" style="margin-left:auto">SKIP CUTSCENE</button>
             </div>
           </div>
-        </div>`;
-    paintIcons(s.el);
+        </section>`;
     // Wired once, and never re-created: renderIntro() runs on every revealed
     // character, and a button rebuilt between mousedown and mouseup never emits
     // a click, so a button rebuilt mid-typing only worked once the line had
@@ -21903,34 +22941,40 @@ screensCtl.registerScreen("intro", {
     return s;
   },
   show() {
+    const scene = screensCtl.screens.intro.container.el;
+    if (!tableView) {
+      drawRaymondScene = createRaymondScene(
+        scene.querySelector("#intro-raymond"),
+      );
+      drawRaymondScene(0, false);
+    }
     renderIntro();
+  },
+  hide() {
+    drawRaymondScene = null;
   },
 });
 
 const INTRO_LINES = [
   {
     id: "l1",
-    text: "Listen, kid. The government stopped printing pennies, I am gonna get on top of this the Copper market is about to explode",
+    text: "You lost all your pennies in a lawsuit. Now you’ve got to get rich again.",
     nextId: "l2",
   },
   {
     id: "l2",
-    text: "Banks still give rolls out at face value. Inside those rolls are old copper cents worth more than one cent to the right buyer.",
+    text: "Bring me copper in the form of pennies, and I’ll pay you exactly what they’re worth.",
     nextId: "l3",
   },
   {
     id: "l3",
-    text: "You crack the rolls. I watch the copper market. Every week I set a haul quota. Miss it and the shortfall goes in the ledger.",
+    text: "I swear.",
     nextId: "l4",
   },
   {
     id: "l4",
-    text: "YOU IN?",
-    choices: [{ id: "yes", label: "YES, I'M IN", nextId: "l5" }],
-  },
-  {
-    id: "l5",
-    text: "Good. Bring me copper, key dates, and anything weird. The penny is dead. The penny market is awake.",
+    text: "Two minutes a day to crack packs. I collect at the end of the week. You in?",
+    choices: [{ id: "yes", label: "YES, I'M IN" }],
   },
 ];
 
@@ -21962,6 +23006,8 @@ function showDifficultySelection(onDone) {
   wrap.querySelectorAll("[data-difficulty]").forEach((button) =>
     button.addEventListener("click", () => {
       G.difficulty = normalizeDifficulty(button.dataset.difficulty);
+      G.packs.kozdra = 1;
+      selPack = "kozdra";
       G.weeklyGoal = calculateCurrentWeeklyGoal();
       refillEnergy();
       hasSave = true;
@@ -21972,6 +23018,7 @@ function showDifficultySelection(onDone) {
       }
       wrap.remove();
       saveNow();
+      renderTopbar();
       if (typeof onDone === "function") onDone(G.difficulty);
     }),
   );
@@ -22006,10 +23053,8 @@ function renderIntro() {
   const snap = tw.getSnapshot();
   const textEl = el.querySelector("#intro-text");
   const isQuestion = tw.current && tw.current.choices.length > 0;
-  textEl.innerHTML =
-    isQuestion && snap.isFullyTyped
-      ? `<strong style="font-family:'Press Start 2P';font-size:0.875rem;">“${snap.visibleText}”</strong>`
-      : `“${snap.visibleText}”<span class="cursor">&nbsp;</span>`;
+  if (!snap.active) return;
+  textEl.innerHTML = `“${escapeHtml(snap.visibleText)}${snap.isFullyTyped ? "”" : '<span class="cursor"></span>'}`;
 
   // The advance/yes/no buttons are static markup wired once in create(); this
   // only toggles which ones are visible so a click mid-typing never lands on a
@@ -22105,6 +23150,293 @@ function showCrewUnlockCutscene(onDone) {
 
 // -------------------------------------------------------------------------
 // Raymond's weekly cut (engine countdown timer) + market hype drift
+// One first-person view handles both the staged opening and the live table.
+// The roll in the save is the only authority for payouts, even when a player
+// switches apps, skips a day or reloads while the wrapper is coming apart.
+let tableView = null;
+let tableOpening = null;
+let tableResult = null;
+let phone = null;
+let phoneFromMenu = false;
+const fieldStates = new Set(["counter", "open"]);
+const phoneApps = new Set(
+  TABS.map((tab) => tab.state).filter((state) => state !== "counter"),
+);
+
+function initFirstPerson() {
+  phone = document.getElementById("phone");
+  if (!phone) return;
+  document.body.classList.add("with-phone");
+  phone.querySelector("#phone-home").prepend(tabrow);
+  const trigger = document.getElementById("btn-phone");
+  trigger.querySelector("kbd").textContent =
+    KE.UI.controlBindings.formatBinding("p");
+  trigger.addEventListener("click", togglePhone);
+  phone.querySelector("#phone-close").addEventListener("click", togglePhone);
+  phone.querySelector("#phone-home-key").addEventListener("click", phoneHome);
+  phone.querySelector("#phone-back").addEventListener("click", phoneBack);
+  phone
+    .querySelector("#phone-contracts")
+    .addEventListener("click", openCollectionContracts);
+  phone
+    .querySelector("#phone-bell")
+    .addEventListener("click", showOpeningBellPanel);
+  document.getElementById("phone-shade").addEventListener("click", togglePhone);
+  const canvas = document.getElementById("table-view");
+  try {
+    tableView = window.PennyTable?.createTable(canvas, KE) || null;
+  } catch (error) {
+    console.warn(
+      "Unable to initialize WebGL. Using the illustrated table.",
+      error,
+    );
+  }
+  if (!tableView) return;
+
+  // Let the browser track one finger or mouse from press through release.
+  // A drag looks around, a stationary primary press cracks the held pack.
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0 || !tableInputActive()) return;
+    canvas.setPointerCapture(event.pointerId);
+    tableView.beginPointer(event.clientX, event.clientY);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (canvas.hasPointerCapture(event.pointerId))
+      tableView.movePointer(event.clientX, event.clientY);
+  });
+  canvas.addEventListener("pointerup", (event) => {
+    if (!canvas.hasPointerCapture(event.pointerId)) return;
+    tableView.movePointer(event.clientX, event.clientY);
+    if (tableView.endPointer() && tableInputActive())
+      pressTableButton("btn-crack");
+  });
+  canvas.addEventListener("lostpointercapture", () => tableView.endPointer());
+  addEventListener("blur", () => tableView.reset());
+  addEventListener("keyup", (event) => tableView.key(event.code, false));
+}
+
+function phoneVisible() {
+  return !!document.body.dataset.phone;
+}
+function setPhone(mode) {
+  const trigger = document.getElementById("btn-phone");
+  trigger.setAttribute("aria-expanded", String(!!mode));
+  phone.hidden = !mode;
+  document.getElementById("phone-shade").hidden = !mode;
+  if (mode) {
+    document.body.dataset.phone = mode;
+    tableView?.reset();
+    phone.querySelector("#phone-title").textContent =
+      mode === "home"
+        ? "KOZ OS"
+        : t(
+            TABS.find((tab) => tab.state === gsm.getState())?.key ||
+              "tab.settings",
+          );
+    phone.querySelector("#phone-body").scrollTop = 0;
+    phone.querySelector("#phone-back").focus({ preventScroll: true });
+  } else {
+    delete document.body.dataset.phone;
+  }
+}
+function syncFirstPerson(from, to) {
+  if (!phone) return;
+  const app = phoneApps.has(to);
+  const field = fieldStates.has(to);
+  const world =
+    !!tableView && (field || app || to === "menu" || to === "intro");
+  const immersive =
+    world && !(to === "open" && (G.settings.inspectRolls || !G.openRoll));
+  document.body.classList.toggle("world", world);
+  document.body.classList.toggle("immersive", immersive);
+  document.body.classList.toggle("field", field || app);
+  if (from === "open" && to !== "open") tableOpening = null;
+  if (!field && !app) {
+    tableView?.clear();
+    clearTableResult();
+  }
+
+  // Reparent the actual screen so every app uses the normal controller,
+  // save state, deep links and live event handlers. No duplicate app UIs.
+  if (app) {
+    if (!phoneApps.has(from)) phoneFromMenu = from === "menu";
+    if (!phone.contains(screensRoot))
+      phone.querySelector("#phone-body").append(screensRoot);
+    setPhone("app");
+  } else {
+    if (phone.contains(screensRoot)) topbar.after(screensRoot);
+    setPhone("");
+  }
+  refreshPhoneLabels();
+}
+
+function refreshPhoneLabels() {
+  if (!phone) return;
+  const trigger = document.getElementById("btn-phone");
+  trigger.title = t("hud.phone") + " (P)";
+  trigger.querySelector("span").textContent = t("hud.phone");
+  phone.querySelector("#phone-bell span").textContent = t("counter.dailyLead");
+  phone.querySelector("#phone-contracts span").textContent =
+    t("counter.buyerBoard");
+  phone.querySelector("#phone-tip").textContent = tableView
+    ? t("hud.look")
+    : "";
+  if (document.body.dataset.phone === "app")
+    phone.querySelector("#phone-title").textContent = t(
+      TABS.find((tab) => tab.state === gsm.getState()).key,
+    );
+}
+function phoneHome() {
+  if (phoneFromMenu && phoneApps.has(gsm.getState())) {
+    gsm.setState("menu");
+    return;
+  }
+  if (G.openRoll) {
+    if (G.openRoll.phase === "crack") G.openRoll.phase = "reveal";
+    collectAllAndContinue(false);
+    renderTopbar();
+  }
+  if (!gsm.is("counter")) gsm.setState("counter");
+  phoneFromMenu = false;
+  setPhone("home");
+}
+function phoneBack() {
+  if (document.body.dataset.phone === "app") phoneHome();
+  else togglePhone();
+}
+function togglePhone() {
+  if (
+    !phone ||
+    blockingModalIsOpen() ||
+    overlayRoot.querySelector(".menu-scene-transition")
+  )
+    return;
+  play("pop");
+  if (phoneVisible()) {
+    if (phoneApps.has(gsm.getState()))
+      gsm.setState(phoneFromMenu ? "menu" : "counter");
+    else setPhone("");
+    if (gsm.is("counter"))
+      document.getElementById("btn-phone").focus({ preventScroll: true });
+  } else if (fieldStates.has(gsm.getState())) phoneHome();
+}
+
+function tableInputActive() {
+  return (
+    tableView &&
+    gsm.is("counter") &&
+    !phoneVisible() &&
+    !blockingModalIsOpen() &&
+    !overlayRoot.querySelector(".menu-scene-transition")
+  );
+}
+function pressTableButton(id) {
+  const button = document.getElementById(id);
+  if (button && !button.disabled) button.click();
+}
+function handleFieldKey(event) {
+  if (
+    !phone ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.defaultPrevented ||
+    event.target.isContentEditable ||
+    /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) ||
+    blockingModalIsOpen()
+  )
+    return false;
+  if (
+    event.code === "KeyP" &&
+    (phoneVisible() || fieldStates.has(gsm.getState()))
+  )
+    togglePhone();
+  else if (event.code === "Escape" && phoneVisible()) phoneBack();
+  else if (!tableInputActive()) return false;
+  else if (event.code === "KeyQ") pressTableButton("pack-prev");
+  else if (event.code === "KeyE") pressTableButton("pack-next");
+  else if (event.code === "KeyB") pressTableButton("btn-buy-pack");
+  else if (event.code === "Space") pressTableButton("btn-crack");
+  else if (!tableView.key(event.code, true)) return false;
+  event.preventDefault();
+  return true;
+}
+
+function startTableCrack(roll) {
+  if (tableOpening?.roll === roll) return;
+  clearTableResult();
+  const reduced = rollSummaryReducedMotion();
+  const reds = roll.pennies.flatMap((p, i) => (p.isRed ? [i] : []));
+  tableOpening = { roll, remaining: reduced ? 220 : 1110 };
+  tableView.crack(roll.pennies.length, reds, reduced);
+  play("crack");
+}
+
+function clearTableResult() {
+  if (!tableResult) return;
+  tableResult = null;
+  document.getElementById("roll-result").hidden = true;
+}
+function showTableResult({ total, count, errors, mp }, batch = false) {
+  const result = document.getElementById("roll-result");
+  const reduced = rollSummaryReducedMotion();
+  result.innerHTML = `<b>+${fmt$(total)}</b>
+    <span>${escapeHtml(t("summary.pennyCount", { count }))} · ${escapeHtml(t("summary.marked"))} ${errors}</span>
+    ${mp ? `<strong>${masteryStar()} +${mp}</strong>` : ""}`;
+  tableResult = {
+    remaining: batch && !reduced ? 3500 : 2550,
+    delay: batch && !reduced ? 910 : 0,
+  };
+  result.hidden = !!tableResult.delay;
+}
+
+function updateFirstPerson(elapsed) {
+  if (
+    !tableView ||
+    !document.body.classList.contains("immersive") ||
+    document.hidden
+  )
+    return;
+  const roll = G.openRoll;
+  const key = roll?.pack || selPack;
+  const pk = PACKS[key] || PACKS.standard;
+  const powered = !roll && redButtonUnlocked();
+  const atIntro = gsm.is("intro");
+  tableView.frame(elapsed / 1000, {
+    pack: {
+      key,
+      size: pk.size,
+      color: PACK_SPRITES[key]?.paper || pk.colors[0],
+      label: key === "kozdra" ? "KOZDRA" : pk.name,
+    },
+    powered: powered && !atIntro && !gsm.is("menu"),
+    canCrack: !!roll || powered || G.packs[key] > 0,
+    atMenu: gsm.is("menu") || (phoneVisible() && phoneFromMenu),
+    atIntro,
+    speaking: atIntro && tw.isOpen() && !tw.getSnapshot().isFullyTyped,
+    reduceMotion: rollSummaryReducedMotion(),
+    phoneOpen: phoneVisible() || blockingModalIsOpen(),
+  });
+  if (tableResult) {
+    tableResult.remaining -= elapsed;
+    tableResult.delay -= elapsed;
+    if (tableResult.remaining <= 0) clearTableResult();
+    else if (tableResult.delay <= 0)
+      document.getElementById("roll-result").hidden = false;
+  }
+  if (!tableOpening || tableOpening.roll !== roll || !gsm.is("open")) return;
+  tableOpening.remaining -= elapsed;
+  if (tableOpening.remaining > 0) return;
+  roll.phase = "reveal";
+  collectAllAndContinue(false);
+  play("win");
+  showTableResult({
+    ...computeBreakdown(roll.collected),
+    mp: roll.masteryEarned,
+  });
+  renderTopbar();
+  gsm.setState("counter");
+}
 // -------------------------------------------------------------------------
 // Day/week resolution, cross-screen refreshes, drafts, and duel challenges
 // -------------------------------------------------------------------------
@@ -22549,6 +23881,50 @@ function showDailyLead(onDone) {
   if (onDone) onDone();
 }
 
+// Only visible play uses the day budget. A blocked table (a tutorial,
+// receipt, draft or other modal) never runs down the next day's clock.
+function dayClockActive() {
+  return (
+    !G.lost &&
+    !["menu", "intro", "settings", "duel", "lost"].includes(gsm.getState())
+  );
+}
+
+function updateDayClock(elapsedMs) {
+  if (
+    !dayClockActive() ||
+    document.hidden ||
+    overlayRoot.querySelector(".menu-scene-transition") ||
+    blockingModalIsOpen()
+  )
+    return;
+  const before = Math.ceil(G.dayRemainingMs / 1000);
+  G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
+  const seconds = Math.ceil(G.dayRemainingMs / 1000);
+  if (before !== seconds) {
+    paintDayClock();
+    if (seconds % 10 === 0) scheduleSave();
+  }
+  if (seconds === 0) skipDay();
+}
+
+function skipDay() {
+  if (
+    !dayClockActive() ||
+    blockingModalIsOpen() ||
+    overlayRoot.querySelector(".menu-scene-transition")
+  )
+    return;
+  if (phoneVisible() && gsm.is("counter")) setPhone("");
+  // A paid pack is already the player's, even during its crack animation.
+  // Settle only unpaid coins before the dividend and weekly quota are computed.
+  if (G.openRoll && G.openRoll.phase !== "done") {
+    if (G.openRoll.phase === "crack") G.openRoll.phase = "reveal";
+    collectAllAndContinue(false, { forEndDay: true });
+  }
+  transitionWithCurtains(endDay);
+}
+
 let pendingWeekCarryover = null;
 let pendingWeekFullEnergy = null;
 function clearEndDayConfirmation(button) {
@@ -22630,6 +24006,15 @@ function endDay(event) {
   const carryover = energyCharmCarryover();
   const endedWithFullEnergy = G.energy >= currentEnergyMax();
   const dayStartHype = Math.max(0.75, Number(G.marketDayStartHype) || G.hype);
+  // Settle the balance at closing, before machinery, crew and weekly dues.
+  // This runs after the duel-resume guard so reloading cannot pay it twice.
+  if (packMasteryUpgradeHas("dividendDeliveries")) {
+    const dividend = Math.floor(Math.max(0, G.cash) / 20);
+    G.cash += dividend;
+    G.lifetimeEarned += dividend;
+    G.stats.totalEarnedCents += dividend;
+    toast(`${t("mastery.up.dividendDeliveries.name")} · +${fmt$(dividend)}`);
+  }
   let dayIncome = 0;
   if (G.printers > 0) {
     const printerPayout = resolvePrinterRigPennies(printerPenniesPerDay());
@@ -22717,6 +24102,7 @@ function endDay(event) {
   }
   track("day_end", { week: G.week, day: G.day, cash: G.cash });
   G.day += 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.dailyLead = "";
   G.dailyLeadStamp = "";
   resetDailySupplies();
@@ -23076,6 +24462,7 @@ function endWeek() {
       : 1;
   G.week += 1;
   G.day = 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.dailyLead = "";
   G.dailyLeadStamp = "";
   G.overdrive = G.overdrive || G.week >= 7;
@@ -23855,8 +25242,10 @@ function performResetRun(red) {
   G.nextWorkerId = 1;
   G.keyHuntStreak = 0;
   const packMemory = prestigeLevel("packMemory");
+  selPack = "kozdra";
   G.packs = {
     standard: 3,
+    kozdra: 1,
     lucky: packMemory >= 1 ? 1 : 0,
     premium: packMemory >= 2 ? 1 : 0,
     certified: 0,
@@ -23917,6 +25306,7 @@ function performResetRun(red) {
   G.lifetimeEarned = 0;
   G.week = 1;
   G.day = 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.printers = 0;
   G.printerTune = 0;
   G.printerPennyRemainder = 0;
@@ -24004,6 +25394,7 @@ function startOverAfterLoss() {
   G.nextWorkerId = 1;
   G.packs = {
     standard: 3,
+    kozdra: 0,
     lucky: 0,
     premium: 0,
     certified: 0,
@@ -24059,6 +25450,7 @@ function startOverAfterLoss() {
   G.lifetimeEarned = 0;
   G.week = 1;
   G.day = 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.redPennies = 0;
   G.printers = 0;
   G.printerTune = 0;
@@ -24157,8 +25549,12 @@ setInterval(() => {
 let lastT = performance.now();
 const spriteTickBuf = [];
 function loop(t) {
-  const dt = Math.min(100, t - lastT);
+  // Physics is capped after a long frame. The day still gets real elapsed time.
+  const elapsed = Math.max(0, t - lastT);
+  const dt = Math.min(100, elapsed);
   lastT = t;
+  updateDayClock(elapsed);
+  updateFirstPerson(elapsed);
   fx.update(dt);
   drawFx();
   // Tick sprite players via a reused snapshot buffer — players self-remove
@@ -24170,6 +25566,9 @@ function loop(t) {
     for (let i = 0; i < spriteTickBuf.length; i++) spriteTickBuf[i].tick(dt);
   }
   tw.update(dt / 1000);
+  if (drawCounterScene) drawCounterScene(dt, false);
+  if (drawRaymondScene && tw.isOpen())
+    drawRaymondScene(dt, !tw.getSnapshot().isFullyTyped);
   processAutoCharm(Date.now());
   requestAnimationFrame(loop);
 }
@@ -24178,9 +25577,9 @@ function loop(t) {
 // Keyboard: Space/Enter = keep or advance dialogue, A = collect all
 // -------------------------------------------------------------------------
 addEventListener("keydown", (e) => {
-  if (e.repeat) return;
+  if (e.repeat || handleFieldKey(e)) return;
   if (e.code === "Space" || e.code === "Enter") {
-    if (gsm.is("intro")) {
+    if (gsm.is("intro") && tw.isOpen() && e.target.tagName !== "BUTTON") {
       e.preventDefault();
       if (!tw.getSnapshot().isFullyTyped) tw.advance();
       else if (tw.current && tw.current.choices.length) tw.choose(0);
@@ -24263,7 +25662,9 @@ addEventListener("keydown", (e) => {
   // chance of a 50-second quiet break.
   gsm.onChange((from, to) => {
     document.body.dataset.state = to;
+    topbar.classList.toggle("day-active", dayClockActive());
     screensRoot.setAttribute("aria-label", `${to.replace(/^\w/, (ch) => ch.toUpperCase())} screen`);
+    syncFirstPerson(from, to);
     screensCtl.onStateChange(to);
     if (to === "shop" && !G.shopVisited) {
       G.shopVisited = true;
@@ -24325,6 +25726,7 @@ addEventListener("keydown", (e) => {
   checkAchievements(false);
   ensureContracts(false);
   applySettings();
+  initFirstPerson();
   gsm.setState("menu");
   // Intro must remain a legal destination for first launch and every full restart.
   // No normal navigation control targets it, so it is still effectively one-way.
@@ -24352,7 +25754,10 @@ addEventListener("keydown", (e) => {
       G.openRoll.phase = "reveal";
       revealPenny(0);
       renderOpen();
-    } else gsm.setState(demoState);
+    } else {
+      gsm.setState(demoState);
+      if (demoState === "intro") startIntro();
+    }
     // tw.close() may have already landed on "counter" with pre-demo values;
     // re-run the active screen's show() so it renders the demo state.
     screensCtl.onStateChange(gsm.getState());
@@ -24408,11 +25813,13 @@ addEventListener("keydown", (e) => {
       normalizeModifiers, normalizeModifierOffers, activeModifiers, difficultyRequiresTradeoffs, modifierCardsForWeek, modifierViability, modifierDraftCandidateViable, ensureModifierOffers, ensureDraftOffers, activeCopperRoutes, copperRouteMultiplier, draftRoutePartnerKeys,
       // week / debt / economy actions
       endWeek, payDebtWithCash, bailOut, bailOutCost, buyDrink, buyUpgrade, buyRedPackDailyAccess,
+      baseMarkChance, packBuySizes, redButtonPlan, crackStoredPacks,
       collectPenny, buyPack, crackRoll, openPackBatch, processPennyCrew, copperGodOpen, contractSettlementReward, recordPennypedia,
       WORKER_PRESETS, effectiveWorkerUpgrades, projectedWorkerEconomy,
       pushHype, publishPressRelease, hireIrFirm, buyTrumpLie, pressReleaseCost,
       HYPE_HISTORY_LEN, HYPE_TICK_MS, HYPE_BASELINE, normalizeHypeSamples, hypeChartGeometry, hypeAgoLabel, renderMarket,
       LEADERBOARD_TOP_HOLD_SECONDS, LEADERBOARD_POLL_MS, recordLeaderboardStanding, pollLeaderboardStanding,
+      DAY_DURATION_MS, updateDayClock, skipDay,
       gsm, screensCtl, renderTopbar, endDay, duplicateWeeklyBoxPacks, showRecoveryPlan, showDailyLead, collectAllAndContinue, finishRoll, showRollSummary,
       showRaymondDuel, raymondDuelPackKeys, makeRaymondDuelTable, showCopperDraft, showModifierDraft,
       showTutorial, showCrewUnlockCutscene, dismissTutorialForProgression,
@@ -24453,6 +25860,7 @@ addEventListener("keydown", (e) => {
     setTimeout(() => showCopperBucketReturn(bucketReturn), 1250);
   }
   document.addEventListener("visibilitychange", () => {
+    lastT = performance.now();
     if (document.visibilityState === "hidden") {
       G.copperBucket.lastActiveAt = Date.now();
       saveNow();

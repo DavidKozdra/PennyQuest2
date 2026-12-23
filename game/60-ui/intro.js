@@ -6,32 +6,27 @@ const tw = new TypewriterDialogueManager({
   onWordRevealed: () => play("tick"),
 });
 
+let drawRaymondScene = null;
 screensCtl.registerScreen("intro", {
   validStates: ["intro"],
   create() {
     const s = makeScreen(overlayRoot);
     s.el.innerHTML = `
-        <div class="modal-wrap">
-          <div class="paper-bg pixel-border" style="max-width:35rem;width:100%;padding:1.25rem;">
-            <div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap;">
-              ${pixelIcon("raymond", 5)}
-              <div style="flex:1;min-width:13.75rem;">
-                <div style="font-family:'Press Start 2P';font-size:0.75rem;margin-bottom:0.75rem;color:#1a0f08;">RAYMOND THE BEAR</div>
-                <div id="intro-text" class="typewriter" style="color:#2a1a0f;min-height:5.625rem;"></div>
-                <div id="intro-buttons" style="display:flex;gap:0.625rem;margin-top:0.875rem;flex-wrap:wrap;align-items:center;width:100%;">
-                  <div id="intro-actions" style="display:flex;gap:0.625rem;flex-wrap:wrap;align-items:center;">
-                    <button id="intro-advance" type="button" style="display:none;"></button>
-                    <button id="intro-yes" type="button" style="display:none;background:var(--mint);">YES, I'M IN</button>
-                    <button id="intro-no" type="button" style="display:none;background:#ccc;" disabled title="Raymond doesn't accept no">NO</button>
-                  </div>
-                  <button id="intro-skip" type="button" aria-label="Skip Raymond's opening cutscene" style="margin-left:auto;background:#1a0f08;color:#f4e4bc;">SKIP CUTSCENE</button>
-                </div>
-                <div style="margin-top:0.625rem;font-size:0.875rem;opacity:.7;color:#2a1a0f;">Raymond slams one heavy paw onto a roll of pennies. The table shakes.</div>
+        <section class="intro-scene" aria-label="Raymond's offer">
+          <canvas id="intro-raymond" role="img" aria-label="A giant bear leans over the counter, glaring down at you."></canvas>
+          <div class="intro-dialogue">
+            <div class="intro-speaker">RAYMOND THE BEAR</div>
+            <div id="intro-text" class="typewriter" aria-live="polite"></div>
+            <div id="intro-buttons">
+              <div id="intro-actions">
+                <button id="intro-advance" type="button"></button>
+                <button id="intro-yes" type="button" style="display:none;">YES, I'M IN</button>
+                <button id="intro-no" type="button" style="display:none;" disabled title="Raymond doesn't accept no">NO</button>
               </div>
+              <button id="intro-skip" type="button" aria-label="Skip Raymond's opening cutscene" style="margin-left:auto">SKIP CUTSCENE</button>
             </div>
           </div>
-        </div>`;
-    paintIcons(s.el);
+        </section>`;
     // Wired once, and never re-created: renderIntro() runs on every revealed
     // character, and a button rebuilt between mousedown and mouseup never emits
     // a click, so a button rebuilt mid-typing only worked once the line had
@@ -49,34 +44,40 @@ screensCtl.registerScreen("intro", {
     return s;
   },
   show() {
+    const scene = screensCtl.screens.intro.container.el;
+    if (!tableView) {
+      drawRaymondScene = createRaymondScene(
+        scene.querySelector("#intro-raymond"),
+      );
+      drawRaymondScene(0, false);
+    }
     renderIntro();
+  },
+  hide() {
+    drawRaymondScene = null;
   },
 });
 
 const INTRO_LINES = [
   {
     id: "l1",
-    text: "Listen, kid. The government stopped printing pennies, I am gonna get on top of this the Copper market is about to explode",
+    text: "You lost all your pennies in a lawsuit. Now you’ve got to get rich again.",
     nextId: "l2",
   },
   {
     id: "l2",
-    text: "Banks still give rolls out at face value. Inside those rolls are old copper cents worth more than one cent to the right buyer.",
+    text: "Bring me copper in the form of pennies, and I’ll pay you exactly what they’re worth.",
     nextId: "l3",
   },
   {
     id: "l3",
-    text: "You crack the rolls. I watch the copper market. Every week I set a haul quota. Miss it and the shortfall goes in the ledger.",
+    text: "I swear.",
     nextId: "l4",
   },
   {
     id: "l4",
-    text: "YOU IN?",
-    choices: [{ id: "yes", label: "YES, I'M IN", nextId: "l5" }],
-  },
-  {
-    id: "l5",
-    text: "Good. Bring me copper, key dates, and anything weird. The penny is dead. The penny market is awake.",
+    text: "Two minutes a day to crack packs. I collect at the end of the week. You in?",
+    choices: [{ id: "yes", label: "YES, I'M IN" }],
   },
 ];
 
@@ -108,6 +109,8 @@ function showDifficultySelection(onDone) {
   wrap.querySelectorAll("[data-difficulty]").forEach((button) =>
     button.addEventListener("click", () => {
       G.difficulty = normalizeDifficulty(button.dataset.difficulty);
+      G.packs.kozdra = 1;
+      selPack = "kozdra";
       G.weeklyGoal = calculateCurrentWeeklyGoal();
       refillEnergy();
       hasSave = true;
@@ -118,6 +121,7 @@ function showDifficultySelection(onDone) {
       }
       wrap.remove();
       saveNow();
+      renderTopbar();
       if (typeof onDone === "function") onDone(G.difficulty);
     }),
   );
@@ -152,10 +156,8 @@ function renderIntro() {
   const snap = tw.getSnapshot();
   const textEl = el.querySelector("#intro-text");
   const isQuestion = tw.current && tw.current.choices.length > 0;
-  textEl.innerHTML =
-    isQuestion && snap.isFullyTyped
-      ? `<strong style="font-family:'Press Start 2P';font-size:0.875rem;">“${snap.visibleText}”</strong>`
-      : `“${snap.visibleText}”<span class="cursor">&nbsp;</span>`;
+  if (!snap.active) return;
+  textEl.innerHTML = `“${escapeHtml(snap.visibleText)}${snap.isFullyTyped ? "”" : '<span class="cursor"></span>'}`;
 
   // The advance/yes/no buttons are static markup wired once in create(); this
   // only toggles which ones are visible so a click mid-typing never lands on a

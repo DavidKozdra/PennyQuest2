@@ -39,6 +39,10 @@ const TREE_NODE_VISUALS = {
     superEnergyMan: "energy",
   },
   mastery: {
+    bigRedButton: "button",
+    biggerRedButton: "button",
+    guiltyPockets: "pack",
+    dividendDeliveries: "delivery",
     rubberBands: "rubber-band",
     box: "pack",
     uber: "delivery",
@@ -125,7 +129,7 @@ function renderTree() {
     supplies: Object.values(normalizeSupplyUpgrades(G.supplyUpgrades)).filter(
       (level) => level > 0,
     ).length,
-    mastery: ownedInBranches(["automation"]),
+    mastery: ownedInBranches(["counter", "automation"]),
     red: ownedInBranches(["red"]),
     dollars: Object.values(normalizeDollarTree(G.dollarTree)).filter(
       (level) => level > 0,
@@ -151,7 +155,8 @@ function renderTree() {
   const panel = el.querySelector("#tree-category-panel");
   if (treeCategory === "bucket") renderCopperBucketTree(panel);
   else if (treeCategory === "supplies") renderSupplyTree(panel);
-  else if (treeCategory === "mastery") renderMasteryTree(panel, ["automation"]);
+  else if (treeCategory === "mastery")
+    renderMasteryTree(panel, ["counter", "automation"]);
   else if (treeCategory === "red")
     renderMasteryTree(
       panel,
@@ -171,7 +176,7 @@ function renderTree() {
 }
 
 function treeHeader(kicker, title, copy, currency = "") {
-  return `<header class="tree-panel-head"><div><span>${escapeHtml(kicker)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></div>${currency ? `<strong>${escapeHtml(currency)}</strong>` : ""}</header>`;
+  return `<header class="tree-panel-head"><div><span>${escapeHtml(kicker)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></div>${currency ? `<strong>${currency.endsWith(" MP") ? masteryStar() : ""}${escapeHtml(currency)}</strong>` : ""}</header>`;
 }
 
 function renderCopperBucketTree(root) {
@@ -461,17 +466,27 @@ function renderMasteryTree(root, only, header) {
           const mpCost = masteryUpgradeCost(key);
           const buttonLabel = maxed
             ? escapeHtml(t("shop.owned"))
-            : `${mpCost} MP${redCost ? ` + ${icon("redpenny2")} ${redCost}` : ""}`;
+            : `${masteryStar()} ${mpCost} MP${redCost ? ` + ${icon("redpenny2")} ${redCost}` : ""}`;
           const action = `<button data-mastery-upgrade="${key}" ${maxed || !unlocked || G.packMasteryPoints < mpCost || G.redPennies < redCost ? "disabled" : ""}>${buttonLabel}</button>`;
           const at = masteryTierCoords(def.tier);
           const placement = at
             ? ` style="grid-column:${at.col};grid-row:${at.row};"`
             : "";
           const attrs = treeConnectionAttrs(key, def, placement);
-          const name = `${t(`mastery.up.${key}.name`)}${key === "freeCoffee" ? ` → ${t("tree.cat.supplies")}` : ""}${level ? ` [${level}]` : ""}`;
+          const rank =
+            key === "guiltyPockets"
+              ? ` [${level}/${def.max}]`
+              : level
+                ? ` [${level}]`
+                : "";
+          const name = `${t(`mastery.up.${key}.name`)}${key === "freeCoffee" ? ` → ${t("tree.cat.supplies")}` : ""}${rank}`;
           return treeNode(
             state,
-            def.branch ? def.branch.toUpperCase() : t("tree.system"),
+            branch === "counter"
+              ? t("tree.cat.mastery")
+              : def.branch
+                ? def.branch.toUpperCase()
+                : t("tree.system"),
             name,
             unlocked
               ? t(`mastery.up.${key}.desc`)

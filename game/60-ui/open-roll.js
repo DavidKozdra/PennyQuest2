@@ -128,6 +128,8 @@ screensCtl.registerScreen("open", {
     renderOpen();
   },
   hide() {
+    crackPlayer?.stop();
+    crackPlayer = null;
     clearTimeout(advanceTimer);
     clearTimeout(stampTimer);
   },
@@ -146,6 +148,10 @@ function openEls() {
 function renderOpen() {
   const scr = screensCtl.screens.open;
   if (!scr || !scr.container) return;
+  if (tableView && !G.settings.inspectRolls && G.openRoll) {
+    startTableCrack(G.openRoll);
+    return;
+  }
   const { empty, crack, active } = openEls();
   const el = openEls().el;
   el.querySelector("#open-empty-title").textContent = t("open.noRoll");
@@ -195,17 +201,16 @@ function paintCrackTitle() {
   title.dataset.locale = locale;
 }
 
-let crackPlaying = false;
+let crackPlayer = null;
 function startCrackAnimation() {
-  if (crackPlaying) return;
-  crackPlaying = true;
+  if (crackPlayer) return;
   comboCount = 0;
   paintCrackTitle();
   const canvas = openEls().el.querySelector("#crack-sprite");
   const packKey = G.openRoll ? G.openRoll.pack : "standard";
   const spr = PACK_SPRITES[packKey] || PACK_SPRITES.standard;
   play("pop");
-  playSprite(canvas, {
+  crackPlayer = playSprite(canvas, {
     from: 0,
     to: SPR.frames - 1,
     fps: packKey === "certified" ? 10 : packKey === "lucky" ? 16 : 13,
@@ -220,7 +225,7 @@ function startCrackAnimation() {
       }
     },
     onDone() {
-      crackPlaying = false;
+      crackPlayer = null;
       if (!G.openRoll) return;
       G.openRoll.phase = "reveal";
       revealPenny(0);

@@ -21,6 +21,7 @@ const G = {
   nextWorkerId: 1,
   packs: {
     standard: 3,
+    kozdra: 0,
     lucky: 0,
     premium: 0,
     certified: 0,
@@ -99,6 +100,7 @@ const G = {
   lifetimeEarned: 0,
   week: 1,
   day: 1,
+  dayRemainingMs: DAY_DURATION_MS,
   energy: ENERGY_MAX,
   redPennies: 0,
   printers: 0,
@@ -137,6 +139,7 @@ const G = {
     muteMusic: false,
     reduceFlash: false,
     reduceMotion: false,
+    inspectRolls: false,
     reduceParticles: false,
     highContrast: false,
     largeText: false,
@@ -242,6 +245,7 @@ function saveNow() {
       v: 1,
       cash: G.cash,
       packs: G.packs,
+      selectedPack: selPack,
       debt: G.debt,
       debtWeeks: G.debtWeeks,
       lost: G.lost,
@@ -315,6 +319,7 @@ function saveNow() {
       lifetimeEarned: G.lifetimeEarned,
       week: G.week,
       day: G.day,
+      dayRemainingMs: Math.ceil(G.dayRemainingMs),
       energy: G.energy,
       redPennies: G.redPennies,
       printers: G.printers,
@@ -706,6 +711,10 @@ function normalizeOpenRoll(value) {
       0,
     ),
     phase,
+    masteryEarned: Math.max(
+      0,
+      Math.floor(finiteNumber(source.masteryEarned, 0)),
+    ),
     princessUsed: source.princessUsed === true,
     princessOptions: options,
     keyDateToastPending: source.keyDateToastPending === true,
@@ -740,6 +749,9 @@ function loadSave() {
       ),
     );
     G.packs = normalizePackInventory(data.packs);
+    selPack = Object.hasOwn(PACKS, data.selectedPack)
+      ? data.selectedPack
+      : "standard";
     if (data.rolls)
       G.packs.standard += Math.max(0, Math.floor(finiteNumber(data.rolls, 0)));
     if (data.premiumRolls)
@@ -908,6 +920,13 @@ function loadSave() {
       1,
       Math.min(DAYS_PER_WEEK, Math.floor(finiteNumber(data.day, 1))),
     );
+    G.dayRemainingMs = Math.max(
+      0,
+      Math.min(
+        DAY_DURATION_MS,
+        finiteNumber(data.dayRemainingMs, DAY_DURATION_MS),
+      ),
+    );
     G.dailyLead = normalizeDailyLead(data.dailyLead);
     G.dailyLeadStamp = normalizeDailyLeadStamp(data.dailyLeadStamp);
     if (!G.dailyLead || G.dailyLeadStamp !== `${G.week}:${G.day}`) {
@@ -1016,6 +1035,7 @@ function loadSave() {
         muteMusic: false,
         reduceFlash: false,
         reduceMotion: false,
+        inspectRolls: false,
         reduceParticles: false,
         highContrast: false,
         largeText: false,

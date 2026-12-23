@@ -6,6 +6,7 @@ dist/
 # Deterministically generated browser bundles
 game.js
 koz-engine.js
+table3d.js
 
 # These two files are the opening and closing fragments of game.js's IIFE, so
 # they are intentionally not valid as standalone JavaScript. Format them by hand.

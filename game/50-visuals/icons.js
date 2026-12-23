@@ -246,6 +246,10 @@ function paintPackIcons(root) {
     const P = PACK_SPRITES[cv.dataset.packIcon] || PACK_SPRITES.standard;
     const c = cv.getContext("2d");
     c.imageSmoothingEnabled = false;
+    if (P.deco === "tape") {
+      c.drawImage(getRollSheet("kozdra"), 17, 9, 31, 26, 2, 0, 22, 18);
+      return;
+    }
     c.fillStyle = P.ink;
     c.fillRect(2, 4, 22, 11);
     c.fillStyle = P.paper;
@@ -265,3 +269,13 @@ function paintPackIcons(root) {
 }
 
 // -------------------------------------------------------------------------
+
+// Scales with both the top bar and prices in the upgrade tree.
+function masteryStar() {
+  return `<svg class="mp-star" aria-hidden="true" viewBox="0 0 48 46">
+    <path fill="#e88e20" stroke="#29141a" stroke-width="2" stroke-linejoin="round" d="M24 1 31 14 47 17 36 29 38 45 24 38 10 45 12 29 1 17 17 14Z"/>
+    <path fill="#ffdc4e" d="M24 4 30 16 44 18 34 27 36 41 24 34 12 41 14 27 4 18 18 16Z"/>
+    <path fill="#fff8a5" d="M24 4 24 17 5 18 18 16Z"/>
+    <path fill="#32161b" d="M12 19h4l2 5 2-5h4v12h-3v-7l-2 5h-2l-2-5v7h-3zM26 19h8l2 2v5l-2 2h-5v3h-3zm3 3v3h4v-3z" fill-rule="evenodd"/>
+  </svg>`;
+}

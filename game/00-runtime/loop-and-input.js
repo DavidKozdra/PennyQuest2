@@ -4,8 +4,12 @@
 let lastT = performance.now();
 const spriteTickBuf = [];
 function loop(t) {
-  const dt = Math.min(100, t - lastT);
+  // Physics is capped after a long frame. The day still gets real elapsed time.
+  const elapsed = Math.max(0, t - lastT);
+  const dt = Math.min(100, elapsed);
   lastT = t;
+  updateDayClock(elapsed);
+  updateFirstPerson(elapsed);
   fx.update(dt);
   drawFx();
   // Tick sprite players via a reused snapshot buffer — players self-remove
@@ -17,6 +21,9 @@ function loop(t) {
     for (let i = 0; i < spriteTickBuf.length; i++) spriteTickBuf[i].tick(dt);
   }
   tw.update(dt / 1000);
+  if (drawCounterScene) drawCounterScene(dt, false);
+  if (drawRaymondScene && tw.isOpen())
+    drawRaymondScene(dt, !tw.getSnapshot().isFullyTyped);
   processAutoCharm(Date.now());
   requestAnimationFrame(loop);
 }
@@ -25,9 +32,9 @@ function loop(t) {
 // Keyboard: Space/Enter = keep or advance dialogue, A = collect all
 // -------------------------------------------------------------------------
 addEventListener("keydown", (e) => {
-  if (e.repeat) return;
+  if (e.repeat || handleFieldKey(e)) return;
   if (e.code === "Space" || e.code === "Enter") {
-    if (gsm.is("intro")) {
+    if (gsm.is("intro") && tw.isOpen() && e.target.tagName !== "BUTTON") {
       e.preventDefault();
       if (!tw.getSnapshot().isFullyTyped) tw.advance();
       else if (tw.current && tw.current.choices.length) tw.choose(0);

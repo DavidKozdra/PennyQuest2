@@ -306,6 +306,14 @@ function pennyStream(rollSeed, index) {
   return new SeededStream(((rollSeed >>> 0) + index * 99991) ^ fnv1a("penny"));
 }
 
+// Anchor the ordinary error roll at Copper Gold's original 9%. Each
+// additional 50 pennies halves the per-coin chance. Character marks and
+// special fixed-value packs retain their independent rules.
+function baseMarkChance(packKey) {
+  const size = (PACKS[packKey] || PACKS.standard).size;
+  return 0.09 * 2 ** (1 - size / PACKS.standard.size);
+}
+
 /**
  * Generate one penny deterministically from (rollSeed, index).
  * Final value goes through the engine's itemFactory.calculateItemValue:
@@ -488,7 +496,7 @@ function generatePenny(
     rollCharms && hasCharm("errorCharm") ? ERROR_CHARM_CHANCE : 0;
   if (
     r() <
-    0.09 +
+    baseMarkChance(pk) +
       errorBoost +
       charmErrorBoost +
       masteryLevel * 0.006 +

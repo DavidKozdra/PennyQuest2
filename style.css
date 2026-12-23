@@ -7790,7 +7790,7 @@ body.high-contrast [style*="#5a2a0f"] {
    grid-paper cell size, so panel padding and gaps land on the ruled lines
    instead of cutting across them. */
 .counter-screen {
-  --counter-unit: 0.95rem;
+  --counter-unit: 0.72rem;
   display: flex;
   --counter-pad: clamp(0.55rem, 2vw, 0.95rem);
   padding: var(--counter-pad);
@@ -7919,17 +7919,35 @@ body.high-contrast [style*="#5a2a0f"] {
   padding-top: 0;
   align-self: stretch;
 }
+/* The roll sits in the foreground of the same table as the cutscene. */
 .counter-preview {
+  position: relative;
   display: grid;
-  max-width: 100%;
-  place-items: center;
+  justify-items: center;
+  width: 100%;
+  min-height: 12rem;
+  overflow: hidden;
+  background: #25101b;
+  border: 0.18rem solid #1a0f08;
+  box-shadow: 0.18rem 0.18rem 0 #000;
 }
-/* Kept at the sprite's natural aspect: the idle frames carry headroom above the
-   table, but some packs animate into it, so cropping the box clips them. */
-.counter-sprite {
-  width: 15rem;
-  height: 10.25rem;
+#counter-raymond {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
+}
+.counter-preview .counter-sprite {
+  position: absolute;
+  width: auto;
+  height: 56%;
+  bottom: -5%;
   max-width: 100%;
+}
+.counter-preview .taped-pack {
+  height: 68%;
+  bottom: -10%;
 }
 .counter-actions {
   display: flex;
@@ -7948,10 +7966,6 @@ body.high-contrast [style*="#5a2a0f"] {
 .counter-act-god {
   color: var(--dark);
   background: #ffd166;
-}
-.counter-act-end {
-  color: var(--paper);
-  background: var(--dark);
 }
 #btn-buy-pack.ready {
   color: #fff;
@@ -8045,49 +8059,15 @@ button.pack-nav {
   }
   .counter-stage {
     grid-template-columns: minmax(0, 1.8fr) minmax(10rem, 0.72fr);
-    grid-template-rows: minmax(13rem, 1fr) auto;
+    grid-template-rows: minmax(12rem, 1fr) auto;
     width: 100%;
     gap: calc(var(--counter-unit) * 1.1);
     align-items: stretch;
     justify-items: stretch;
   }
   .counter-preview {
-    position: relative;
     grid-column: 1;
     grid-row: 1;
-    min-height: 13rem;
-    overflow: hidden;
-    padding: 1rem;
-    background:
-      linear-gradient(180deg, rgba(255, 209, 102, 0.08), transparent 45%),
-      #2a1a0f;
-    border: 0.18rem solid #1a0f08;
-    box-shadow:
-      0.22rem 0.22rem 0 #000,
-      inset 0 0 0 0.1rem #6b3d21;
-  }
-  .counter-preview::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: 1.4rem;
-    left: 0;
-    height: 2.6rem;
-    background:
-      repeating-linear-gradient(
-        0deg,
-        rgba(255, 255, 255, 0.035) 0 0.08rem,
-        transparent 0.08rem 0.32rem
-      ),
-      #8d5a2b;
-    border-block: 0.16rem solid #1a0f08;
-  }
-  .counter-preview .counter-sprite {
-    position: relative;
-    z-index: 1;
-    width: min(100%, 18rem);
-    height: auto;
-    aspect-ratio: 256 / 176;
   }
   .counter-stage .pack-picker {
     display: grid;
@@ -8095,16 +8075,16 @@ button.pack-nav {
     grid-row: 2;
     grid-template-columns: auto minmax(0, 1fr) auto;
     width: 100%;
-    padding: 0.8rem 0.45rem;
+    padding: 0.4rem 0.45rem;
     align-items: center;
     background: rgba(184, 115, 51, 0.1);
     border-block: 0.14rem dashed rgba(90, 42, 15, 0.55);
   }
   .counter-stage .pack-card {
     width: 100%;
-    max-width: 22rem;
+    max-width: 26rem;
     justify-self: center;
-    padding: 1rem;
+    padding: 0.65rem;
   }
   .counter-actions {
     display: grid;
@@ -8156,10 +8136,6 @@ button.pack-nav {
   }
   .counter-title {
     font-size: 0.7rem;
-  }
-  .counter-sprite {
-    width: 13rem;
-    height: 8.9rem;
   }
   /* Full-width action buttons stack evenly instead of leaving a lone orphan
      button centred under a ragged row. */
@@ -9441,5 +9417,521 @@ button.dollar-inventory-card.selected {
   }
   .princess-mark-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Raymond's opening shot */
+body[data-state="intro"] .app {
+  visibility: hidden;
+}
+.intro-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #110b16;
+  padding-bottom: max(3dvh, env(safe-area-inset-bottom));
+}
+#intro-raymond {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 0;
+  image-rendering: auto;
+  mask-image: linear-gradient(black 96%, transparent);
+}
+.intro-dialogue {
+  position: relative;
+  width: min(92vw, 46rem, 940px);
+  padding: 1.15rem 1.35rem 0.8rem;
+  margin-top: -1.4rem;
+  background: linear-gradient(140deg, #2f1a23, #160f19);
+  border: 0.18rem solid #ffc474;
+  outline: 0.24rem solid #100913;
+  box-shadow:
+    0 0.38rem 0 #803827,
+    inset 0 0 0 0.18rem #62302b;
+  color: #fff3ce;
+}
+.intro-speaker {
+  position: absolute;
+  top: 0;
+  transform: translateY(-62%);
+  background: #feaf4a;
+  padding: 0.58em 0.9em;
+  font:
+    max(10px, 0.62rem) "Press Start 2P",
+    monospace;
+  color: #28141b;
+  box-shadow:
+    inset 0 -0.18em 0 #d75a26,
+    0 0 0 0.2em #160e19;
+}
+#intro-text {
+  font-size: clamp(22px, 1.45rem, 34px);
+  line-height: 1.05;
+  min-height: 2.2em;
+  text-shadow: 2px 2px #080713;
+}
+#intro-text .cursor {
+  width: 0.35em;
+  height: 0.75em;
+  background: #ffc150;
+}
+#intro-buttons,
+#intro-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+#intro-buttons {
+  margin-top: 0.5rem;
+}
+#intro-buttons button {
+  font-size: clamp(9px, 0.58rem, 14px);
+  border: 0.13rem solid #100913;
+  box-shadow: 0 0.15rem #100913;
+  background: #ffb84f;
+}
+#intro-buttons #intro-skip,
+#intro-buttons #intro-no {
+  box-shadow: none;
+  background: transparent;
+  color: #f4c69d;
+  border-color: transparent;
+}
+@media (max-width: 640px) {
+  .intro-dialogue {
+    padding: 22px 14px 8px;
+  }
+  #intro-text {
+    min-height: 4.2em;
+  }
+  #intro-buttons button {
+    min-height: 44px;
+    padding: 6px;
+  }
+}
+@media (max-height: 500px) {
+  .intro-dialogue {
+    width: 96vw;
+    padding: 12px 10px 6px;
+    margin-top: -4px;
+  }
+  #intro-text {
+    font-size: 19px;
+    min-height: 2.1em;
+  }
+  #intro-buttons button {
+    min-height: 32px;
+    font-size: 9px;
+    padding: 6px;
+  }
+  #intro-buttons {
+    margin-top: 0;
+  }
+}
+
+/* Daily clock and pack mastery */
+.mp-star {
+  display: inline-block;
+  width: max(26px, 2.25em);
+  height: auto;
+  vertical-align: middle;
+  margin: -0.24em 0.18em -0.24em 0;
+  filter: drop-shadow(0 0.09em #140c07);
+}
+.mp-balance {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: #ffe07e;
+  background: none;
+  box-shadow: none;
+  border: none;
+  font-size: inherit;
+  white-space: nowrap;
+}
+.mp-balance .mp-star {
+  width: max(33px, 1.9rem);
+  margin: -0.45rem 0.28rem -0.45rem 0;
+}
+.day-controls {
+  display: none;
+  align-items: center;
+  gap: 0.55rem;
+  margin-left: auto;
+  color: #ffd96a;
+}
+.day-active .day-controls {
+  display: flex;
+}
+#day-clock {
+  font:
+    max(13px, 0.87rem) "Press Start 2P",
+    monospace;
+  padding-block: 0.4rem;
+  background: linear-gradient(
+      to right,
+      currentColor var(--remaining),
+      #503024 var(--remaining)
+    )
+    bottom / 100% 0.16rem no-repeat;
+}
+#day-clock.urgent {
+  color: #ff7d61;
+}
+#btn-end-day {
+  font-size: max(9px, 0.56rem);
+  padding: 0.72rem 0.63rem;
+  color: white;
+  border: 0.12rem solid #21090a;
+  background: #ca2724;
+  text-shadow: 0.08rem 0.09rem #75131b;
+  box-shadow:
+    inset 0 0.13rem #fc6550,
+    0 0.18rem #720c12,
+    0 0.29rem #030204;
+}
+.day-active .brand .brand-wave {
+  display: none;
+}
+.day-active .brand {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+.day-active .chip-goal {
+  flex-grow: 1;
+  justify-content: space-evenly;
+}
+.day-active .goalbar-group {
+  flex-grow: 1;
+}
+.day-active .goalbar {
+  width: 100%;
+}
+.pack-quantity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  font:
+    0.5rem/1.6 "Press Start 2P",
+    monospace;
+  color: var(--dark);
+}
+.pack-quantity select {
+  background: #fff3c9;
+  border: 0.16rem solid #2a1a0f;
+  color: inherit;
+  font:
+    0.64rem "Press Start 2P",
+    monospace;
+  padding: 0.5rem;
+}
+.counter-actions .red-opener {
+  display: grid;
+  align-content: center;
+  gap: 0.52rem;
+  padding: 0.85rem;
+  margin: 0.3rem auto 0.65rem;
+  width: min(100%, 10.5rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 0.28rem solid #3a1012;
+  color: white;
+  background: radial-gradient(
+    ellipse at 40% 24%,
+    #ff6754,
+    #d21e23 55%,
+    #aa0914 85%
+  );
+  box-shadow:
+    inset 0 0.25rem #ff8b72,
+    0 0.34rem #7f111a,
+    0 0.5rem #290e13,
+    0 0.65rem 0.24rem #2a130d77;
+  text-shadow: 1px 2px #730c15;
+  line-height: 1.35;
+  font-size: 0.53rem;
+}
+.red-opener strong {
+  font-size: 1.28rem;
+}
+.red-opener:active {
+  transform: translateY(0.25rem);
+}
+@media (max-width: 1000px) {
+  .day-active .brand {
+    display: none;
+  }
+  .day-active .chip {
+    padding: 0.48rem 0.4rem;
+  }
+}
+@media (max-width: 740px) {
+  .day-active .day-controls {
+    order: -1;
+  }
+  .day-active .chip-goal {
+    order: -2;
+  }
+  .day-active .chip-date,
+  .day-active .chip-packs {
+    flex: 1 1 auto;
+  }
+  .day-active .chip-goal {
+    flex-basis: auto;
+    min-width: 0;
+  }
+  .day-active .day-controls {
+    gap: 6px;
+  }
+  .day-active .chip {
+    min-height: 35px;
+  }
+  .day-active .mp-balance {
+    min-height: 32px;
+    font-size: 9px;
+  }
+  .day-active .chip-packs {
+    padding-block: 0;
+  }
+  #btn-end-day {
+    min-height: 42px;
+  }
+  .pack-quantity select {
+    min-height: 44px;
+  }
+}
+@media (max-width: 510px) {
+  .topbar.day-active {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  .day-active .chip-goal {
+    grid-column: 1/-1;
+  }
+  .day-active .day-controls {
+    grid-column: 2;
+    grid-row: 2/4;
+    display: grid;
+    justify-items: center;
+    margin: auto;
+  }
+  .day-active .chip {
+    font-size: max(7px, 0.56rem);
+  }
+  .day-active .chip-date,
+  .day-active .chip-packs {
+    grid-column: 1;
+  }
+  .day-active .chip-date {
+    white-space: nowrap;
+  }
+  .day-active .chip-date .weekbar {
+    display: none;
+  }
+  .day-active .debt {
+    grid-column: 1/-1;
+  }
+}
+.day-active .chip {
+  padding-inline: 0.42rem;
+  white-space: nowrap;
+}
+.day-active .chip-packs .spr-pack {
+  font-size: 0.85rem;
+}
+@media (max-width: 1599px) {
+  .day-active .weekbar {
+    display: none;
+  }
+}
+@media (min-width: 641px) and (max-width: 895px) {
+  .counter-preview {
+    height: clamp(175px, 36dvh, 350px);
+  }
+  .counter-stage {
+    align-content: center;
+  }
+  .counter-actions {
+    align-items: center;
+  }
+}
+@media (max-width: 640px) {
+  .counter-head {
+    text-align: left;
+    justify-items: start;
+    min-height: 54px;
+    align-content: center;
+    padding-right: 100px;
+  }
+  .counter-title {
+    font-size: clamp(8px, 2.25vw, 12px);
+  }
+  .counter-stats {
+    font-size: 15px;
+  }
+  .counter-head-badges {
+    position: absolute;
+    gap: 5px;
+  }
+  .counter-head-badges button {
+    width: 43px;
+  }
+  .counter-head-badges button .spr {
+    font-size: 20px;
+  }
+  .counter-buyer-count {
+    font-size: 7px;
+    min-width: 15px;
+    height: 15px;
+  }
+  .counter-stage {
+    grid-template-rows: minmax(140px, 1fr) auto auto;
+    gap: 10px;
+  }
+  .counter-preview {
+    max-height: 390px;
+  }
+  .pack-picker {
+    width: 100%;
+    gap: 6px;
+  }
+  .pack-card {
+    width: 100%;
+    min-width: 0;
+    padding: 8px;
+  }
+  .pack-card-name {
+    font-size: 9px;
+  }
+  .pack-card-count {
+    font-size: 17px;
+  }
+  .pack-card-desc {
+    font-size: 15px;
+    line-height: 1.05;
+    opacity: 1;
+  }
+  .pack-card-lock,
+  .pack-owned {
+    font-size: 8px;
+  }
+  .pack-owned {
+    min-width: 23px;
+    height: 23px;
+  }
+  .counter-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 7px;
+  }
+  .counter-actions button,
+  .pack-quantity select {
+    font-size: 9px;
+  }
+  .pack-quantity {
+    font-size: 8px;
+    grid-column: 1/-1;
+    justify-content: center;
+    gap: 12px;
+  }
+  .counter-actions .red-opener {
+    font-size: 8px;
+    width: min(118px, 100%);
+  }
+  .day-active .chip-goal {
+    font-size: 9px;
+    min-height: 41px;
+  }
+  .day-active .goalbar-caption,
+  .day-active .goalbar-label {
+    font-size: 7px;
+  }
+  .day-active .goalbar {
+    height: 16px;
+  }
+  .day-active .chip-date,
+  .day-active .chip-packs {
+    font-size: 8px;
+  }
+  .tabrow button {
+    font-size: 7px;
+    min-width: 70px;
+  }
+  .tabrow button .spr {
+    font-size: 14px;
+  }
+  .unlock-node-top-title,
+  .unlock-node > button,
+  #tree-category-tabs button,
+  .tree-panel-head strong {
+    font-size: 9px;
+  }
+  .unlock-node > p,
+  .tree-panel-head p {
+    font-size: 16px;
+  }
+  .unlock-node-top-eyebrow,
+  .unlock-node-state {
+    font-size: 7px;
+  }
+}
+
+@media (max-width: 640px) {
+  .screen > .counter-screen {
+    min-height: 0 !important;
+  }
+  .counter-actions:has(.red-opener) .pack-quantity {
+    grid-column: 1;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .counter-actions .red-opener {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-self: center;
+  }
+  .counter-actions:has(.red-opener) #btn-buy-pack {
+    grid-column: 1;
+  }
+}
+@media (max-width: 640px) and (max-height: 710px) {
+  .counter-head {
+    min-height: 48px;
+    padding-bottom: 0;
+  }
+  .counter-stats {
+    display: none;
+  }
+  .counter-stage {
+    grid-template-rows: minmax(94px, 1fr) auto auto;
+    gap: 6px;
+  }
+  .counter-preview {
+    min-height: 94px;
+  }
+  .counter-actions .red-opener {
+    width: 100px;
+    font-size: 7px;
+  }
+  .pack-card-desc {
+    font-size: 14px;
+  }
+  .pack-card-count {
+    font-size: 14px;
+  }
+  .counter-actions:has(.red-opener) .pack-quantity {
+    flex-direction: row;
+    font-size: 7px;
   }
 }

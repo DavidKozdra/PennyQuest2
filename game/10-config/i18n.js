@@ -5772,6 +5772,223 @@ Object.assign(STRINGS.es, {
   "summary.needs": "REQUIERE",
 });
 
+Object.assign(STRINGS.en, {
+  "hud.phone": "PHONE",
+  "hud.look":
+    "Drag or use WASD to look around. Tap the roll or press Space to crack it. Q / E switch packs. B buys the selected pack.",
+  "hud.inspect": "Inspect every penny",
+  "hud.inspectHint":
+    "Choose marks and keep coins one at a time instead of collecting a roll automatically.",
+  "counter.skip": "SKIP DAY",
+  "pack.kozdra.name": "KOZDRA PACK",
+  "pack.kozdra.desc":
+    "Five pennies wrapped in duct tape. Smaller packs have better mark odds per penny.",
+  "pack.kozdra.role": "small mark hunt",
+  "branch.counter.title": "COUNTER UPGRADES",
+  "branch.counter.copy":
+    "Earn 1 MP per pack. Red buttons crack stored packs without energy.",
+  "mastery.up.bigRedButton.name": "BIG RED BUTTON",
+  "mastery.up.bigRedButton.desc":
+    "Replace the crack controls with one button. Open 20% of all stored packs, rounded up. Selected type first.",
+  "mastery.up.biggerRedButton.name": "BIGGER RED BUTTON",
+  "mastery.up.biggerRedButton.desc": "Open every stored pack at once.",
+  "mastery.up.guiltyPockets.name": "GUILTY POCKETS",
+  "mastery.up.guiltyPockets.desc":
+    "Buy up to 2, 5, 10, 25 or 50 packs at once. Red Pack limits still apply.",
+  "mastery.up.dividendDeliveries.name": "DIVIDEND DELIVERIES",
+  "mastery.up.dividendDeliveries.desc":
+    "Receive 5% of cash on hand at the end of each day, rounded down to whole pennies.",
+});
+Object.assign(STRINGS.es, {
+  "hud.phone": "TELÉFONO",
+  "hud.look":
+    "Arrastra o usa WASD para mirar. Toca el rollo o pulsa Espacio para abrirlo. Q / E cambian el paquete. B compra.",
+  "hud.inspect": "Inspeccionar cada centavo",
+  "hud.inspectHint":
+    "Elige marcas y guarda monedas de una en una en vez de recoger el rollo automáticamente.",
+  "counter.skip": "SALTAR DÍA",
+  "pack.kozdra.name": "PAQUETE KOZDRA",
+  "pack.kozdra.desc":
+    "Cinco centavos con cinta adhesiva. Los paquetes pequeños dan más marcas por moneda.",
+  "pack.kozdra.role": "caza de marcas",
+  "branch.counter.title": "MEJORAS DE MESA",
+  "branch.counter.copy":
+    "Gana 1 MP por paquete. Los botones rojos abren paquetes sin gastar energía.",
+  "mastery.up.bigRedButton.name": "BOTÓN ROJO GRANDE",
+  "mastery.up.bigRedButton.desc":
+    "Un solo botón abre el 20% de los paquetes guardados, redondeando hacia arriba. Primero el tipo elegido.",
+  "mastery.up.biggerRedButton.name": "BOTÓN ROJO GIGANTE",
+  "mastery.up.biggerRedButton.desc":
+    "Abre todos los paquetes guardados de una vez.",
+  "mastery.up.guiltyPockets.name": "BOLSILLOS CULPABLES",
+  "mastery.up.guiltyPockets.desc":
+    "Compra hasta 2, 5, 10, 25 o 50 paquetes. Se mantiene el límite del rojo.",
+  "mastery.up.dividendDeliveries.name": "ENVÍO DE DIVIDENDOS",
+  "mastery.up.dividendDeliveries.desc":
+    "Recibe el 5% del efectivo al final del día, redondeado hacia abajo a centavos enteros.",
+});
+Object.assign(STRINGS.fr, {
+  "hud.phone": "TÉLÉPHONE",
+  "hud.look":
+    "Glissez ou utilisez WASD pour regarder. Touchez le rouleau ou appuyez sur Espace pour l’ouvrir. Q / E changent le pack. B pour acheter.",
+  "hud.inspect": "Examiner chaque pièce",
+  "hud.inspectHint":
+    "Choisissez les marques et gardez les pièces une par une au lieu de ramasser le rouleau automatiquement.",
+  "counter.skip": "PASSER LE JOUR",
+  "pack.kozdra.name": "PACK KOZDRA",
+  "pack.kozdra.desc":
+    "Cinq pièces sous ruban adhésif. Les petits packs donnent plus de marques par pièce.",
+  "pack.kozdra.role": "chasse aux marques",
+  "branch.counter.title": "AMÉLIORATIONS DU COMPTOIR",
+  "branch.counter.copy":
+    "Gagnez 1 MP par pack. Les boutons rouges ouvrent les packs sans énergie.",
+  "mastery.up.bigRedButton.name": "GROS BOUTON ROUGE",
+  "mastery.up.bigRedButton.desc":
+    "Un seul bouton ouvre 20 % du stock, arrondi au supérieur. Le type choisi passe en premier.",
+  "mastery.up.biggerRedButton.name": "ÉNORME BOUTON ROUGE",
+  "mastery.up.biggerRedButton.desc":
+    "Ouvrez tous les packs en stock à la fois.",
+  "mastery.up.guiltyPockets.name": "POCHES COUPABLES",
+  "mastery.up.guiltyPockets.desc":
+    "Achetez 2, 5, 10, 25 ou 50 packs à la fois. La limite du pack rouge reste en vigueur.",
+  "mastery.up.dividendDeliveries.name": "LIVRAISON DE DIVIDENDES",
+  "mastery.up.dividendDeliveries.desc":
+    "Recevez 5 % du solde en fin de journée, arrondi au centime inférieur.",
+});
+Object.assign(STRINGS.de, {
+  "hud.phone": "HANDY",
+  "hud.look":
+    "Ziehen oder WASD zum Umsehen. Antippen oder Leertaste zum Öffnen. Q / E wechseln das Pack. B zum Kaufen.",
+  "hud.inspect": "Jeden Cent prüfen",
+  "hud.inspectHint":
+    "Wähle Marken und behalte einzelne Münzen, statt die ganze Rolle automatisch einzusammeln.",
+  "counter.skip": "TAG WEITER",
+  "pack.kozdra.name": "KOZDRA-PACK",
+  "pack.kozdra.desc":
+    "Fünf Pennys in Klebeband. Kleinere Packs haben höhere Markenchancen pro Penny.",
+  "pack.kozdra.role": "Markensuche",
+  "branch.counter.title": "TISCH-UPGRADES",
+  "branch.counter.copy":
+    "1 MP pro Pack. Rote Knöpfe öffnen deine Packs ohne Energie.",
+  "mastery.up.bigRedButton.name": "GROSSER ROTER KNOPF",
+  "mastery.up.bigRedButton.desc":
+    "Ein Knopf öffnet aufgerundet 20 % aller gelagerten Packs. Gewählte Sorte zuerst.",
+  "mastery.up.biggerRedButton.name": "RIESIGER ROTER KNOPF",
+  "mastery.up.biggerRedButton.desc": "Öffnet alle gelagerten Packs auf einmal.",
+  "mastery.up.guiltyPockets.name": "SCHULDIGE TASCHEN",
+  "mastery.up.guiltyPockets.desc":
+    "Kaufe bis zu 2, 5, 10, 25 oder 50 Packs. Das Limit für rote Packs bleibt.",
+  "mastery.up.dividendDeliveries.name": "DIVIDENDENLIEFERUNG",
+  "mastery.up.dividendDeliveries.desc":
+    "Du erhältst am Tagesende 5 % deines Bargelds, abgerundet auf ganze Pennys.",
+});
+Object.assign(STRINGS.ja, {
+  "hud.phone": "スマホ",
+  "hud.look":
+    "ドラッグかWASDで見回す。タップかスペースで開封。Q / Eでパック変更、Bで購入。",
+  "hud.inspect": "1枚ずつ調べる",
+  "hud.inspectHint":
+    "自動でロールを回収せず、マークを選んで1枚ずつ保管します。",
+  "counter.skip": "翌日へ",
+  "pack.kozdra.name": "コズドラパック",
+  "pack.kozdra.desc":
+    "テープで束ねた5枚。少ない枚数のパックほど1枚ごとのマーク率が高い。",
+  "pack.kozdra.role": "マーク探し",
+  "branch.counter.title": "カウンター強化",
+  "branch.counter.copy":
+    "1パックごとに1 MP獲得。赤いボタンならエネルギー消費なし。",
+  "mastery.up.bigRedButton.name": "大きな赤いボタン",
+  "mastery.up.bigRedButton.desc":
+    "開封操作をひとつに。選択中の種類から所持パック全体の20%を開封（端数切り上げ）。",
+  "mastery.up.biggerRedButton.name": "特大の赤いボタン",
+  "mastery.up.biggerRedButton.desc": "所持パックをすべて一括開封。",
+  "mastery.up.guiltyPockets.name": "罪深いポケット",
+  "mastery.up.guiltyPockets.desc":
+    "一度に2、5、10、25、50個まで購入可能。赤パックは制限あり。",
+  "mastery.up.dividendDeliveries.name": "配当の配達",
+  "mastery.up.dividendDeliveries.desc":
+    "毎日終了時に所持金の5%を獲得。1セント未満は切り捨て。",
+});
+Object.assign(PT_STRINGS, {
+  "hud.phone": "CELULAR",
+  "hud.look":
+    "Arraste ou use WASD para olhar. Toque no rolo ou pressione Espaço para abrir. Q / E trocam o pacote. B compra.",
+  "hud.inspect": "Examinar cada centavo",
+  "hud.inspectHint":
+    "Escolha marcas e guarde cada moeda em vez de coletar o rolo automaticamente.",
+  "counter.skip": "PULAR DIA",
+  "pack.kozdra.name": "PACOTE KOZDRA",
+  "pack.kozdra.desc":
+    "Cinco moedas com fita adesiva. Pacotes menores dão mais chances de marca por moeda.",
+  "pack.kozdra.role": "caça a marcas",
+  "branch.counter.title": "MELHORIAS DO BALCÃO",
+  "branch.counter.copy":
+    "Ganhe 1 MP por pacote. Botões vermelhos abrem pacotes sem energia.",
+  "mastery.up.bigRedButton.name": "BOTÃO VERMELHO GRANDE",
+  "mastery.up.bigRedButton.desc":
+    "Um botão abre 20% de todo o estoque, arredondando para cima. Primeiro o tipo escolhido.",
+  "mastery.up.biggerRedButton.name": "BOTÃO VERMELHO GIGANTE",
+  "mastery.up.biggerRedButton.desc":
+    "Abra todos os pacotes guardados de uma vez.",
+  "mastery.up.guiltyPockets.name": "BOLSOS CULPADOS",
+  "mastery.up.guiltyPockets.desc":
+    "Compre até 2, 5, 10, 25 ou 50 pacotes. O limite do vermelho continua.",
+  "mastery.up.dividendDeliveries.name": "ENTREGA DE DIVIDENDOS",
+  "mastery.up.dividendDeliveries.desc":
+    "Receba 5% do saldo no fim do dia, arredondando para baixo em centavos.",
+});
+Object.assign(ZH_STRINGS, {
+  "hud.phone": "手机",
+  "hud.look": "拖动或用 WASD 环顾。点按或按空格键开包。Q / E 切换，B 购买。",
+  "hud.inspect": "逐枚查看",
+  "hud.inspectHint": "选择标记，逐枚收集硬币，关闭自动整卷收取。",
+  "counter.skip": "跳过今天",
+  "pack.kozdra.name": "科兹德拉包",
+  "pack.kozdra.desc":
+    "用胶带捆在一起的五枚硬币。包越小，每枚硬币出现标记的概率越高。",
+  "pack.kozdra.role": "寻找标记",
+  "branch.counter.title": "柜台升级",
+  "branch.counter.copy": "每开一包获得1 MP。使用红色按钮开包不消耗能量。",
+  "mastery.up.bigRedButton.name": "大红按钮",
+  "mastery.up.bigRedButton.desc":
+    "替换开包按钮，一次打开库存总数的20%（向上取整），优先打开所选类型。",
+  "mastery.up.biggerRedButton.name": "超大红按钮",
+  "mastery.up.biggerRedButton.desc": "一次打开所有库存包。",
+  "mastery.up.guiltyPockets.name": "有罪的口袋",
+  "mastery.up.guiltyPockets.desc":
+    "一次最多购买2、5、10、25或50包。红包仍有限制。",
+  "mastery.up.dividendDeliveries.name": "每日分红",
+  "mastery.up.dividendDeliveries.desc":
+    "每天结束时获得现金余额的5%，向下取整到美分。",
+});
+Object.assign(KO_STRINGS, {
+  "hud.phone": "휴대폰",
+  "hud.look":
+    "드래그 또는 WASD로 둘러보고 탭이나 스페이스로 개봉하세요. Q / E로 팩을 바꾸고 B로 구매합니다.",
+  "hud.inspect": "페니 하나씩 살피기",
+  "hud.inspectHint":
+    "롤 전체를 자동으로 수집하는 대신 마크를 고르고 동전을 하나씩 보관합니다.",
+  "counter.skip": "하루 건너뛰기",
+  "pack.kozdra.name": "코즈드라 팩",
+  "pack.kozdra.desc":
+    "테이프로 묶은 동전 5개. 팩이 작을수록 동전마다 표식 확률이 높습니다.",
+  "pack.kozdra.role": "표식 사냥",
+  "branch.counter.title": "카운터 업그레이드",
+  "branch.counter.copy":
+    "팩마다 1 MP를 얻습니다. 빨간 버튼은 에너지 없이 팩을 엽니다.",
+  "mastery.up.bigRedButton.name": "큰 빨간 버튼",
+  "mastery.up.bigRedButton.desc":
+    "한 버튼으로 보유 팩의 20%를 올림하여 엽니다. 선택한 종류부터 엽니다.",
+  "mastery.up.biggerRedButton.name": "더 큰 빨간 버튼",
+  "mastery.up.biggerRedButton.desc": "보유 팩을 모두 한 번에 엽니다.",
+  "mastery.up.guiltyPockets.name": "죄 많은 주머니",
+  "mastery.up.guiltyPockets.desc":
+    "한 번에 최대 2, 5, 10, 25, 50팩을 구매합니다. 빨간 팩 제한은 유지됩니다.",
+  "mastery.up.dividendDeliveries.name": "배당금 배달",
+  "mastery.up.dividendDeliveries.desc":
+    "하루가 끝날 때 현금의 5%를 받습니다. 1센트 미만은 버립니다.",
+});
+
 Object.assign(STRINGS, {
   "en-US": STRINGS.en,
   "en-GB": STRINGS.en,

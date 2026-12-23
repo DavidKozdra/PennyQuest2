@@ -77,6 +77,33 @@ function buildSource(manifest) {
 }
 
 function main() {
+  // Keep the WebGL adapter separate from the classic, headless game rules.
+  const tablePath = path.join(ROOT, "table3d.js");
+  const license = fs.readFileSync(
+    path.join(ROOT, "node_modules/three/LICENSE"),
+    "utf8",
+  );
+  const table = require("esbuild").buildSync({
+    entryPoints: [path.join(SOURCE_ROOT, "3d/table.js")],
+    bundle: true,
+    format: "iife",
+    globalName: "PennyTable",
+    minify: true,
+    target: "es2020",
+    banner: {
+      js: `/* Generated from game/3d/table.js with Three.js.
+${license}*/`,
+    },
+    write: false,
+  }).outputFiles[0].text;
+  if (
+    !fs.existsSync(tablePath) ||
+    fs.readFileSync(tablePath, "utf8") !== table
+  ) {
+    if (checkOnly)
+      throw new Error("table3d.js is stale: run npm run build:game");
+    fs.writeFileSync(tablePath, table);
+  }
   const manifest = readManifest();
   const outputPath = path.join(ROOT, manifest.entry);
   const source = buildSource(manifest);

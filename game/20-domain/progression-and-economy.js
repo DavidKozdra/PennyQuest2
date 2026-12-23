@@ -382,6 +382,8 @@ function packUnlocked(key) {
 // what keeps the Pack achievement reachable across the whole run.
 function packSampleAvailable(key) {
   if (!PACKS[key] || !packUnlocked(key)) return false;
+  // The taped starter bundle is handed over when signing the contract.
+  if (key === "kozdra") return false;
   return !(
     G.stats &&
     G.stats.packSamplesClaimedThisRun &&
@@ -399,6 +401,7 @@ function packLockLabel(key) {
 }
 function packCost(key) {
   const pk = PACKS[key] || PACKS.standard;
+  if (key === "kozdra") return pk.cost;
   // BREAK THE GAME BUTTON deliberately converts Red Packs from red currency
   // to their enormous cash capstone price. Check that override before the
   // normal non-cash early return, or the currency changes while the $0.02
@@ -467,7 +470,10 @@ function packEconomyReport(key, context = {}) {
       : key === "lawsuit"
         ? Math.max(pack.cost, Math.round(goal * LAWSUIT_GOAL_COST_RATE))
         : pack.cost;
-  const cost = Math.max(1, Math.round(baseCost * modifierPackCost));
+  const cost =
+    key === "kozdra"
+      ? pack.cost
+      : Math.max(1, Math.round(baseCost * modifierPackCost));
   const ratio = Number(pack.expectedReturnRatio) || 1;
   return {
     id: key,

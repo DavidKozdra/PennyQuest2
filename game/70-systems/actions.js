@@ -522,8 +522,10 @@ function performResetRun(red) {
   G.nextWorkerId = 1;
   G.keyHuntStreak = 0;
   const packMemory = prestigeLevel("packMemory");
+  selPack = "kozdra";
   G.packs = {
     standard: 3,
+    kozdra: 1,
     lucky: packMemory >= 1 ? 1 : 0,
     premium: packMemory >= 2 ? 1 : 0,
     certified: 0,
@@ -584,6 +586,7 @@ function performResetRun(red) {
   G.lifetimeEarned = 0;
   G.week = 1;
   G.day = 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.printers = 0;
   G.printerTune = 0;
   G.printerPennyRemainder = 0;
@@ -671,6 +674,7 @@ function startOverAfterLoss() {
   G.nextWorkerId = 1;
   G.packs = {
     standard: 3,
+    kozdra: 0,
     lucky: 0,
     premium: 0,
     certified: 0,
@@ -726,6 +730,7 @@ function startOverAfterLoss() {
   G.lifetimeEarned = 0;
   G.week = 1;
   G.day = 1;
+  G.dayRemainingMs = DAY_DURATION_MS;
   G.redPennies = 0;
   G.printers = 0;
   G.printerTune = 0;

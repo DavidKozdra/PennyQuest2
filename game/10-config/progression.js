@@ -14,6 +14,19 @@ const PACKS = {
     colors: ["#8d5a2b", "#e8c07a"],
     desc: "50 bank pennies at face value. ",
   },
+  kozdra: {
+    name: "KOZDRA PACK",
+    cost: 5,
+    currency: "cash",
+    size: 5,
+    energy: 1,
+    unlockWeek: 1,
+    role: "small mark hunt",
+    expectedReturnRatio: 1.48,
+    variance: 0.3,
+    colors: ["#172938", "#52687a"],
+    desc: "Five pennies wrapped in duct tape. Smaller packs have better mark odds per penny.",
+  },
   lucky: {
     name: "LUCKY STARS",
     cost: 12,
@@ -722,7 +735,12 @@ function packTrainingCost(key, level) {
 // duplicate. Each BOX stack adds five percentage points to that chance.
 const BOX_DUPLICATE_CHANCE = 0.05;
 const BOX_MAX_STACKS = 4;
+const POCKET_SIZES = [1, 2, 5, 10, 25, 50];
 const PACK_MASTERY_BRANCHES = {
+  counter: {
+    title: "COUNTER UPGRADES",
+    copy: "Earn 1 MP per pack. Red buttons crack stored packs without energy.",
+  },
   automation: {
     title: "PACK AUTOMATION",
     copy: "Keep the original bundle and automation nodes here.",
@@ -737,6 +755,40 @@ const PACK_MASTERY_BRANCHES = {
   },
 };
 const PACK_MASTERY_UPGRADES = {
+  bigRedButton: {
+    name: "BIG RED BUTTON",
+    cost: 5,
+    max: 1,
+    desc: "Replace the crack controls with one button. Open 20% of all stored packs, rounded up. Selected type first.",
+    branch: "counter",
+    tier: "A",
+  },
+  biggerRedButton: {
+    name: "BIGGER RED BUTTON",
+    cost: 25,
+    max: 1,
+    requires: "bigRedButton",
+    desc: "Open every stored pack at once.",
+    branch: "counter",
+    tier: "A.2",
+  },
+  guiltyPockets: {
+    name: "GUILTY POCKETS",
+    cost: 2,
+    costRatio: 2,
+    max: POCKET_SIZES.length - 1,
+    desc: "Buy up to 2, 5, 10, 25 or 50 packs at once. Red Pack limits still apply.",
+    branch: "counter",
+    tier: "B",
+  },
+  dividendDeliveries: {
+    name: "DIVIDEND DELIVERIES",
+    cost: 10,
+    max: 1,
+    desc: "Receive 5% of cash on hand at the end of each day, rounded down to whole pennies.",
+    branch: "counter",
+    tier: "C",
+  },
   rubberBands: {
     name: "RUBBER BANDS",
     cost: 3,

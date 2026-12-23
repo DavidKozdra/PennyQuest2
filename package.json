@@ -40,6 +40,7 @@
     "workerd@1.20260708.1": true
   },
   "dependencies": {
-    "koz-engine-lib": "0.1.0"
+    "koz-engine-lib": "0.1.0",
+    "three": "^0.185.1"
   }
 }
