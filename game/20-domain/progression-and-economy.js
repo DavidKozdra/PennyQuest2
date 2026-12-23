@@ -897,6 +897,7 @@ function energyCharmCarryover(value = G.energy) {
   );
 }
 function refillEnergy(carryover = 0) {
+  G.energyRecoveryMs = 0;
   G.energy =
     currentEnergyMax() + Math.max(0, Math.floor(Number(carryover) || 0));
 }
@@ -1304,70 +1305,4 @@ function pushHype(next, cause = null) {
       cause: HYPE_CAUSES.includes(cause) ? cause : null,
     },
   ];
-}
-let bootSplashStop = null;
-const BOOT_SPLASH_LOAD_MS = 650;
-function initBootSplash() {
-  const marquee = document.getElementById("boot-splash-marquee");
-  if (marquee) {
-    const shuffled = BOOT_LOADING_LINES.map((text) => ({
-      text,
-      sort: Math.random(),
-    }))
-      .sort((a, b) => a.sort - b.sort)
-      .map((entry) => entry.text);
-    marquee.textContent = `${[...shuffled, ...shuffled].join("  //  ")}  //  `;
-  }
-  const canvas = document.getElementById("boot-splash-crack");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  const sheet = getRollSheet("standard");
-  ctx.imageSmoothingEnabled = false;
-  let frame = 0;
-  let acc = 0;
-  let last = performance.now();
-  let stopped = false;
-  function tick(t) {
-    if (stopped) return;
-    acc += t - last;
-    last = t;
-    while (acc >= 80) {
-      acc -= 80;
-      frame = (frame + 1) % SPR.frames;
-    }
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(
-      sheet,
-      frame * SPR.fw,
-      0,
-      SPR.fw,
-      SPR.fh,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    );
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-  bootSplashStop = () => {
-    stopped = true;
-  };
-}
-function finishBootSplash(immediate = false) {
-  const splash = document.getElementById("boot-splash");
-  const fill = document.getElementById("boot-splash-fill");
-  if (fill) fill.style.width = "100%";
-  if (!splash) return;
-  if (immediate) {
-    if (bootSplashStop) bootSplashStop();
-    splash.remove();
-    return;
-  }
-  splash.classList.add("loading");
-  setTimeout(() => splash.classList.add("done"), BOOT_SPLASH_LOAD_MS);
-  setTimeout(() => {
-    if (bootSplashStop) bootSplashStop();
-    splash.remove();
-  }, BOOT_SPLASH_LOAD_MS + 550);
 }

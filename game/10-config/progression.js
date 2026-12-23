@@ -22,7 +22,7 @@ const PACKS = {
     energy: 1,
     unlockWeek: 1,
     role: "small mark hunt",
-    expectedReturnRatio: 1.48,
+    expectedReturnRatio: 1.44,
     variance: 0.3,
     colors: ["#172938", "#52687a"],
     desc: "Five pennies wrapped in duct tape. Smaller packs have better mark odds per penny.",

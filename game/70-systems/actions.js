@@ -503,6 +503,8 @@ function requestResetRun(onReset) {
 }
 
 function performResetRun(red) {
+  resetTable();
+  G.contractSigned = true;
   track("run_reset", {
     week: G.week,
     redGained: red,
@@ -799,7 +801,7 @@ function startOverAfterLoss() {
   G.settings.tutorialSeen = false;
   play("thud");
   scheduleSave();
-  hasSave = true;
+  G.contractSigned = false;
   gsm.setState("intro");
   startIntro();
 }

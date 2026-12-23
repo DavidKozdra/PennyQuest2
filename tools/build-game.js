@@ -90,6 +90,8 @@ function main() {
     globalName: "PennyTable",
     minify: true,
     target: "es2020",
+    // Escape embedded GLSL newlines to keep shader indentation out of diffs.
+    supported: { "template-literal": false },
     banner: {
       js: `/* Generated from game/3d/table.js with Three.js.
 ${license}*/`,

@@ -493,6 +493,8 @@ const ROLL_COST = 50;
 const LUCKY_COST = 25;
 const DAYS_PER_WEEK = 7;
 const DAY_DURATION_MS = 120_000;
+const PACK_OPEN_MS = 560;
+const ENERGY_RECOVERY_MS = 1000;
 const ENERGY_MAX = 60;
 const BEDDING_UPGRADES = [
   {
@@ -1234,7 +1236,7 @@ const PACKS = {
     energy: 1,
     unlockWeek: 1,
     role: "small mark hunt",
-    expectedReturnRatio: 1.48,
+    expectedReturnRatio: 1.44,
     variance: 0.3,
     colors: ["#172938", "#52687a"],
     desc: "Five pennies wrapped in duct tape. Smaller packs have better mark odds per penny.",
@@ -3595,6 +3597,7 @@ function revealDelayMs() {
 // Game state
 // -------------------------------------------------------------------------
 const G = {
+  contractSigned: false,
   cash: STARTING_CASH,
   debt: 0,
   debtWeeks: 0,
@@ -3695,6 +3698,7 @@ const G = {
   day: 1,
   dayRemainingMs: DAY_DURATION_MS,
   energy: ENERGY_MAX,
+  energyRecoveryMs: 0,
   redPennies: 0,
   printers: 0,
   printerTune: 0,
@@ -3836,6 +3840,7 @@ function saveNow() {
   try {
     saveApi.save({
       v: 1,
+      contractSigned: G.contractSigned,
       cash: G.cash,
       packs: G.packs,
       selectedPack: selPack,
@@ -3914,6 +3919,7 @@ function saveNow() {
       day: G.day,
       dayRemainingMs: Math.ceil(G.dayRemainingMs),
       energy: G.energy,
+      energyRecoveryMs: Math.floor(G.energyRecoveryMs),
       redPennies: G.redPennies,
       printers: G.printers,
       printerTune: G.printerTune,
@@ -4527,6 +4533,9 @@ function loadSave() {
       G.dailyLeadStamp = "";
     }
     G.openRoll = normalizeOpenRoll(data.openRoll);
+    // Keep legacy saves and any paid, in-flight roll resumable. Only new
+    // settings-only saves made before signing should replay the intro.
+    G.contractSigned = data.contractSigned !== false || !!G.openRoll;
     G.current =
       G.openRoll && G.openRoll.phase === "reveal"
         ? G.openRoll.pennies[G.openRoll.index]
@@ -4620,6 +4629,10 @@ function loadSave() {
       Math.floor(Number(data.irFirmsThisWeek) || 0),
     );
     G.energy = normalizeEnergy(data.energy ?? currentEnergyMax());
+    G.energyRecoveryMs = Math.min(
+      ENERGY_RECOVERY_MS - 1,
+      Math.max(0, finiteNumber(data.energyRecoveryMs, 0)),
+    );
     G.settings = Object.assign(
       {
         volume: 0.2,
@@ -4922,7 +4935,8 @@ const STRINGS = {
     "counter.table": "RAYMOND'S FOLDING TABLE",
     "counter.stats": ({ opened, avg }) =>
       `Total Opened: ${opened} • Avg Roll: ${avg}`,
-    "counter.packCount": ({ size }) => `${size} pennies • `,
+    "counter.packCount": ({ size }) =>
+      `${size} ${size === 1 ? "penny" : "pennies"} • `,
     "counter.toCrack": "to crack",
     "counter.mastery": "MASTERY",
     "counter.trained": "TRAINED",
@@ -10274,7 +10288,8 @@ Object.assign(STRINGS.en, {
   ]),
   "summary.title": "ROLL BREAKDOWN",
   "summary.totalValue": "Total value",
-  "summary.pennyCount": ({ count }) => `${count} pennies`,
+  "summary.pennyCount": ({ count }) =>
+    `${count} ${count === 1 ? "penny" : "pennies"}`,
   "summary.type.bad": "Bad roll",
   "summary.type.normal": "Normal roll",
   "summary.type.good": "Good roll",
@@ -10425,6 +10440,9 @@ Object.assign(STRINGS.es, {
 
 Object.assign(STRINGS.en, {
   "hud.phone": "PHONE",
+  "hud.recovery": "Recover 1 energy per second between packs.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "notification" : "notifications"}`,
   "hud.look":
     "Drag or use WASD to look around. Tap the roll or press Space to crack it. Q / E switch packs. B buys the selected pack.",
   "hud.inspect": "Inspect every penny",
@@ -10452,6 +10470,9 @@ Object.assign(STRINGS.en, {
 });
 Object.assign(STRINGS.es, {
   "hud.phone": "TELÉFONO",
+  "hud.recovery": "Recuperas 1 de energía por segundo entre paquetes.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "notificación" : "notificaciones"}`,
   "hud.look":
     "Arrastra o usa WASD para mirar. Toca el rollo o pulsa Espacio para abrirlo. Q / E cambian el paquete. B compra.",
   "hud.inspect": "Inspeccionar cada centavo",
@@ -10480,6 +10501,8 @@ Object.assign(STRINGS.es, {
 });
 Object.assign(STRINGS.fr, {
   "hud.phone": "TÉLÉPHONE",
+  "hud.recovery": "Récupère 1 point d’énergie par seconde entre les packs.",
+  "hud.alerts": ({ count }) => `${count} notification${count === 1 ? "" : "s"}`,
   "hud.look":
     "Glissez ou utilisez WASD pour regarder. Touchez le rouleau ou appuyez sur Espace pour l’ouvrir. Q / E changent le pack. B pour acheter.",
   "hud.inspect": "Examiner chaque pièce",
@@ -10508,6 +10531,9 @@ Object.assign(STRINGS.fr, {
 });
 Object.assign(STRINGS.de, {
   "hud.phone": "HANDY",
+  "hud.recovery": "Zwischen Packs erhältst du 1 Energie pro Sekunde.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "Mitteilung" : "Mitteilungen"}`,
   "hud.look":
     "Ziehen oder WASD zum Umsehen. Antippen oder Leertaste zum Öffnen. Q / E wechseln das Pack. B zum Kaufen.",
   "hud.inspect": "Jeden Cent prüfen",
@@ -10535,6 +10561,8 @@ Object.assign(STRINGS.de, {
 });
 Object.assign(STRINGS.ja, {
   "hud.phone": "スマホ",
+  "hud.recovery": "開封していない間は、毎秒エネルギーが1回復します。",
+  "hud.alerts": ({ count }) => `通知 ${count} 件`,
   "hud.look":
     "ドラッグかWASDで見回す。タップかスペースで開封。Q / Eでパック変更、Bで購入。",
   "hud.inspect": "1枚ずつ調べる",
@@ -10562,6 +10590,9 @@ Object.assign(STRINGS.ja, {
 });
 Object.assign(PT_STRINGS, {
   "hud.phone": "CELULAR",
+  "hud.recovery": "Recupera 1 de energia por segundo entre pacotes.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "notificação" : "notificações"}`,
   "hud.look":
     "Arraste ou use WASD para olhar. Toque no rolo ou pressione Espaço para abrir. Q / E trocam o pacote. B compra.",
   "hud.inspect": "Examinar cada centavo",
@@ -10590,6 +10621,8 @@ Object.assign(PT_STRINGS, {
 });
 Object.assign(ZH_STRINGS, {
   "hud.phone": "手机",
+  "hud.recovery": "不开包时每秒恢复 1 点能量。",
+  "hud.alerts": ({ count }) => `${count} 条通知`,
   "hud.look": "拖动或用 WASD 环顾。点按或按空格键开包。Q / E 切换，B 购买。",
   "hud.inspect": "逐枚查看",
   "hud.inspectHint": "选择标记，逐枚收集硬币，关闭自动整卷收取。",
@@ -10614,6 +10647,8 @@ Object.assign(ZH_STRINGS, {
 });
 Object.assign(KO_STRINGS, {
   "hud.phone": "휴대폰",
+  "hud.recovery": "팩을 열지 않는 동안 초당 에너지가 1 회복됩니다.",
+  "hud.alerts": ({ count }) => `알림 ${count}개`,
   "hud.look":
     "드래그 또는 WASD로 둘러보고 탭이나 스페이스로 개봉하세요. Q / E로 팩을 바꾸고 B로 구매합니다.",
   "hud.inspect": "페니 하나씩 살피기",
@@ -10794,6 +10829,21 @@ sounds.register("crack", {
     seq: [
       [240, 0.08, "square", 0],
       [130, 0.16, "sawtooth", 60],
+    ],
+  },
+});
+// A few staggered metallic taps as the first coins land on the felt.
+sounds.register("spill", {
+  path: "synth:spill",
+  volume: 0.17,
+  meta: {
+    seq: [
+      [1498, 0.1, "triangle", 345],
+      [2780, 0.09, "sine", 346],
+      [1682, 0.15, "triangle", 374],
+      [2280, 0.1, "sine", 390],
+      [1824, 0.12, "triangle", 419],
+      [1274, 0.1, "sine", 466],
     ],
   },
 });
@@ -12263,18 +12313,6 @@ function getRollSheet(packKey) {
   if (!rollSheets[key]) rollSheets[key] = buildRollSheet(key);
   return rollSheets[key];
 }
-
-const BOOT_LOADING_LINES = [
-  "RICH THANKS TO RAYMOND",
-  "HE KNOWS EVERYTHING",
-  "REDSHIT SINKING SHIP OF LIES",
-  "FOLEY IS A GOD",
-  "BULL STUFF MARKETING LLC SAYS COPPER IS THE BEST BUY",
-  "RAYMOND CHECKS THE WRAPPER TWICE",
-  "COPPER FUTURES ARE NOT READY FOR THIS",
-  "PENNY TRUTH LOADING",
-  "THE TABLE KNOWS",
-];
 
 // Sprite players ticked from the master rAF loop
 const spritePlayers = new Set();
@@ -14874,6 +14912,7 @@ function energyCharmCarryover(value = G.energy) {
   );
 }
 function refillEnergy(carryover = 0) {
+  G.energyRecoveryMs = 0;
   G.energy =
     currentEnergyMax() + Math.max(0, Math.floor(Number(carryover) || 0));
 }
@@ -15282,72 +15321,6 @@ function pushHype(next, cause = null) {
     },
   ];
 }
-let bootSplashStop = null;
-const BOOT_SPLASH_LOAD_MS = 650;
-function initBootSplash() {
-  const marquee = document.getElementById("boot-splash-marquee");
-  if (marquee) {
-    const shuffled = BOOT_LOADING_LINES.map((text) => ({
-      text,
-      sort: Math.random(),
-    }))
-      .sort((a, b) => a.sort - b.sort)
-      .map((entry) => entry.text);
-    marquee.textContent = `${[...shuffled, ...shuffled].join("  //  ")}  //  `;
-  }
-  const canvas = document.getElementById("boot-splash-crack");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  const sheet = getRollSheet("standard");
-  ctx.imageSmoothingEnabled = false;
-  let frame = 0;
-  let acc = 0;
-  let last = performance.now();
-  let stopped = false;
-  function tick(t) {
-    if (stopped) return;
-    acc += t - last;
-    last = t;
-    while (acc >= 80) {
-      acc -= 80;
-      frame = (frame + 1) % SPR.frames;
-    }
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(
-      sheet,
-      frame * SPR.fw,
-      0,
-      SPR.fw,
-      SPR.fh,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    );
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-  bootSplashStop = () => {
-    stopped = true;
-  };
-}
-function finishBootSplash(immediate = false) {
-  const splash = document.getElementById("boot-splash");
-  const fill = document.getElementById("boot-splash-fill");
-  if (fill) fill.style.width = "100%";
-  if (!splash) return;
-  if (immediate) {
-    if (bootSplashStop) bootSplashStop();
-    splash.remove();
-    return;
-  }
-  splash.classList.add("loading");
-  setTimeout(() => splash.classList.add("done"), BOOT_SPLASH_LOAD_MS);
-  setTimeout(() => {
-    if (bootSplashStop) bootSplashStop();
-    splash.remove();
-  }, BOOT_SPLASH_LOAD_MS + 550);
-}
 // -------------------------------------------------------------------------
 // State machine + screens
 // -------------------------------------------------------------------------
@@ -15423,6 +15396,23 @@ function paintDayClock() {
   );
 }
 
+function paintEnergy() {
+  const meter = topbar.querySelector("#hud-energy");
+  if (!meter) return;
+  const max = currentEnergyMax();
+  const energy = `${G.energy}/${max}`;
+  meter.querySelector("#energy-value").textContent = energy;
+  const ledger = document.getElementById("ledger-energy");
+  if (ledger) ledger.textContent = energy;
+  meter.querySelector(".energy-fill").style.width =
+    Math.min(100, (G.energy / max) * 100) + "%";
+  meter.classList.toggle(
+    "charging",
+    G.energy < max && !G.openRoll && !(tableResult?.delay > 0),
+  );
+  meter.classList.toggle("low", G.energy < minimumOwnedPackEnergy());
+}
+
 function renderTopbar() {
   const brandText = "RAYMOND'S PENNY QUEST";
   const brandWave = [...brandText]
@@ -15449,7 +15439,7 @@ function renderTopbar() {
         <span class="chip-sep"></span>
         <span class="goalbar-group">
           <span class="goalbar-caption">${icon("goal")} QUOTA ${fmt$(quotaCash)} / ${fmt$(goal)}</span>
-          <span class="goalbar${goalMet ? " met" : ""}">
+          <span class="goalbar${goalMet ? " met" : ""}" role="progressbar" aria-label="Weekly quota" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(goal, quotaCash)}" aria-valuetext="${fmt$(quotaCash)} / ${fmt$(goal)}">
             <span class="goalbar-fill" style="width:${goalPct}%"></span>
             <span class="goalbar-label">${goalMet ? "QUOTA MET" : `${fmt$(Math.max(0, goal - quotaCash))} TO GO`}</span>
           </span>
@@ -15459,8 +15449,9 @@ function renderTopbar() {
       </div>
       <div class="chip chip-date">${icon("calendar")} Wk ${G.week}·D${G.day}/${DAYS_PER_WEEK}
         <span class="chip-sep"></span>
-        ${icon("energy")} ${G.energy}/${currentEnergyMax()}
-        <span class="weekbar"><div class="${G.energy < minimumOwnedPackEnergy() ? "low" : ""}" style="width:${Math.min(100, (G.energy / currentEnergyMax()) * 100)}%"></div></span>
+        <span id="hud-energy" title="${escapeHtml(t("hud.recovery"))}">${icon("energy")}<span id="energy-value"></span>
+          <span class="energy-track" aria-hidden="true"><span class="energy-fill"></span></span>
+        </span>
       </div>
       <div class="chip chip-packs" data-tutorial-target="mp" title="Every opened pack earns one spendable Pack Mastery Point">
         ${icon("pack")} ${Object.values(G.packs).reduce((a, b) => a + b, 0)}
@@ -15476,6 +15467,8 @@ function renderTopbar() {
       ${G.debt > 0 ? `<div class="chip debt">DEBT: ${fmt$(G.debt)}</div>` : ""}`;
   paintIcons(topbar);
   paintDayClock();
+  paintEnergy();
+  updatePhoneBadge();
   topbar.querySelector("#btn-end-day").addEventListener("click", skipDay);
   topbar.querySelector(".mp-balance").addEventListener("click", () => {
     if (!dayClockActive() || blockingModalIsOpen()) return;
@@ -15526,21 +15519,30 @@ function bindHorizontalScrollCues(
   requestAnimationFrame(update);
 }
 
+// The handset and its app icons must agree even when only the HUD updates.
+function phoneAppAlerts() {
+  return {
+    shop: G.cash >= SHOP_PROMPT_CASH && !G.shopVisited,
+    tree: G.packMasteryPoints >= TREE_PROMPT_MP && !G.treeVisited,
+    crew:
+      G.crewUnlocked &&
+      (!G.crewVisited ||
+        G.pennyWorkers.some(
+          (worker) =>
+            worker.enabled && worker.budget < workerPackCost(worker.packKey),
+        )),
+    items: G.dollars.length > 0 && walletDollarCount() === 0,
+  };
+}
+
 function renderTabs() {
   tabrow.innerHTML = "";
   refreshPhoneLabels();
   tabrow.setAttribute("role", "tablist");
-  if (gsm.is("lost") || gsm.is("menu")) return;
+  if (gsm.is("lost") || gsm.is("menu")) return updatePhoneBadge();
   let activeTab = null;
   const rollInProgress = !!(G.openRoll && G.openRoll.phase !== "done");
-  const promptShop = G.cash >= SHOP_PROMPT_CASH && !G.shopVisited;
-  const promptTree = G.packMasteryPoints >= TREE_PROMPT_MP && !G.treeVisited;
-  const crewNeedsBudget = G.pennyWorkers.some(
-    (worker) =>
-      worker.enabled && worker.budget < workerPackCost(worker.packKey),
-  );
-  const promptCrew = G.crewUnlocked && (!G.crewVisited || crewNeedsBudget);
-  const promptItems = G.dollars.length > 0 && walletDollarCount() === 0;
+  const alerts = phoneAppAlerts();
   for (const tab of TABS) {
     if (tab.id === "crew" && !G.crewUnlocked) continue;
     const b = document.createElement("button");
@@ -15562,19 +15564,12 @@ function renderTabs() {
       b.classList.add("active");
       activeTab = b;
     }
-    if (tab.id === "shop" && promptShop) {
-      b.classList.add("shop-attention");
-      b.setAttribute("aria-label", `${label} (!)`);
-    }
-    if (tab.id === "tree" && promptTree) {
-      b.classList.add("tree-attention");
-      b.setAttribute("aria-label", `${label} (!)`);
-    }
-    if (
-      (tab.id === "crew" && promptCrew) ||
-      (tab.id === "items" && promptItems)
-    ) {
-      b.classList.add("tab-notifier");
+    if (alerts[tab.id]) {
+      b.classList.add(
+        tab.id === "shop" || tab.id === "tree"
+          ? tab.id + "-attention"
+          : "tab-notifier",
+      );
       b.setAttribute("aria-label", `${label} (!)`);
     }
     b.addEventListener("click", () => {
@@ -15592,7 +15587,7 @@ function renderTabs() {
     });
     tabrow.appendChild(b);
   }
-  if (phone) return;
+  if (phone) return updatePhoneBadge();
   bindHorizontalScrollCues(tabrow, tabrow.parentElement, "mobile-nav");
   // The phone layout uses a horizontal tab rail. State changes can be driven
   // by overlays and demo/deep links as well as taps, so focus scrolling alone
@@ -15609,6 +15604,35 @@ function renderTabs() {
     });
   }
 }
+const BOOT_LOADING_LINES = [
+  "RICH THANKS TO RAYMOND",
+  "HE KNOWS EVERYTHING",
+  "REDSHIT SINKING SHIP OF LIES",
+  "FOLEY IS A GOD",
+  "BULL STUFF MARKETING LLC SAYS COPPER IS THE BEST BUY",
+  "RAYMOND CHECKS THE WRAPPER TWICE",
+  "COPPER FUTURES ARE NOT READY FOR THIS",
+  "PENNY TRUTH LOADING",
+  "THE TABLE KNOWS",
+];
+
+// Fade into the first rendered camera view as soon as it is ready.
+function finishBootSplash(immediate) {
+  const splash = document.getElementById("boot-splash");
+  if (!splash) return;
+  if (immediate || G.settings.reduceMotion) {
+    splash.remove();
+    return;
+  }
+  const line = splash.querySelector("#boot-line");
+  line.textContent =
+    BOOT_LOADING_LINES[Math.floor(Math.random() * BOOT_LOADING_LINES.length)];
+  requestAnimationFrame(() => {
+    splash.classList.add("done");
+    setTimeout(() => splash.remove(), 300);
+  });
+}
+
 // ---- MAIN MENU screen ----
 screensCtl.registerScreen("menu", {
   validStates: ["menu"],
@@ -15675,6 +15699,7 @@ let menuWantsTileBg = true;
 // unlike the DOM/CSS-driven penny rain, so under reduce-motion we always
 // render the rain container (CSS then dims/freezes it, same as elsewhere).
 function renderMenuBackground() {
+  if (tableView) return;
   const scr = screensCtl.screens.menu;
   if (!scr || !scr.container) return;
   const el = scr.container.el;
@@ -15723,7 +15748,7 @@ function renderMenu() {
   const scr = screensCtl.screens.menu;
   if (!scr || !scr.container) return;
   const el = scr.container.el;
-  if (!tableView) renderMenuBackground();
+  renderMenuBackground();
   el.querySelector("#main-menu-root").setAttribute(
     "aria-label",
     t("menu.aria"),
@@ -15752,7 +15777,7 @@ function renderMenu() {
     const sequence = `<div class="main-menu-marquee-sequence">${messages.map((message, index) => `<span style="--word-delay:${index * 140}ms">${escapeHtml(message)}</span>`).join("")}</div>`;
     marqueeTrack.innerHTML = `${sequence}${sequence}`;
   }
-  el.querySelector("#menu-continue").textContent = hasSave
+  el.querySelector("#menu-continue").textContent = G.contractSigned
     ? t("menu.continue")
     : t("menu.start");
   el.querySelector("#menu-duel").textContent = t("menu.duel");
@@ -15762,8 +15787,8 @@ function renderMenu() {
   el.querySelector("#menu-settings").textContent = t("menu.settings");
   const note = scr.container.el.querySelector("#menu-save-note");
   if (note) {
-    note.hidden = !!tableView && !hasSave;
-    note.textContent = hasSave
+    note.hidden = !!tableView && !G.contractSigned;
+    note.textContent = G.contractSigned
       ? t("menu.saveFound", { week: G.week, day: G.day })
       : t("menu.noSave");
   }
@@ -15825,7 +15850,7 @@ function continueFromMenu() {
       gsm.setState("lost");
       return;
     }
-    if (hasSave) {
+    if (G.contractSigned) {
       // A page reload can interrupt the crack animation or a reveal. The
       // consumed pack and its roll are already saved, so return to the live
       // opening screen instead of sending the player to a counter with no
@@ -16504,9 +16529,9 @@ function renderMasteryTree(root, only, header) {
         }),
       );
       return `
-        <section class="pixel-border" style="background:#f4e4bc;padding:0.75rem;">
-          <div style="font-family:'Press Start 2P';font-size:0.625rem;color:#1a0f08;margin-bottom:0.625rem;">${escapeHtml(t(`branch.${branch}.title`))}</div>
-          <div style="font-family:'VT323';font-size:1rem;color:#5a2a0f;margin-bottom:0.75rem;">${escapeHtml(t(`branch.${branch}.copy`))}</div>
+        <section class="mastery-branch pixel-border">
+          <h3>${escapeHtml(t(`branch.${branch}.title`))}</h3>
+          <p>${escapeHtml(t(`branch.${branch}.copy`))}</p>
           <div class="unlock-tree-grid mastery-tree" data-tree-connections style="--mastery-lanes:${lanes};">${nodes}</div>
         </section>`;
     })
@@ -16649,7 +16674,7 @@ screensCtl.registerScreen("counter", {
 const TUTORIAL_STEPS = [
   {
     title: `${icon("goal")} WEEKLY QUOTA`,
-    body: "This is Raymond's weekly target. Your cash fills the bar. Meet it before the week ends; any shortfall becomes debt.",
+    body: "Your cash fills Raymond's quota bar after old debt is paid. Reach the target before the week ends or the shortfall becomes debt.",
     target: '[data-tutorial-target="quota"]',
     targetName: "the weekly quota meter",
   },
@@ -16666,20 +16691,24 @@ const TUTORIAL_STEPS = [
     targetName: "the Red Penny counter",
   },
   {
-    title: `${icon("bear")} RAYMOND'S COPPER PLAY`,
-    body: "Banks still hand pennies out at face value. Raymond wants the old copper cents, key dates, and anything strange enough to sell for more.",
+    title: "YOUR PHONE",
+    body: "Tap the phone or press <b>P</b> to open your apps. Spend MP in the Tree and read your latest receipt on the home screen. A red badge means you have something to check.",
+    target: "#btn-phone",
+    targetName: "the phone",
   },
   {
     title: `${icon("pack")} TWO MINUTES A DAY`,
-    body: `Kozdra packs cost <b>5¢</b> for five pennies. Smaller packs have better mark odds per penny. Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Use <b>SKIP DAY</b> to refill early. At zero the clock collects your open pack and starts a new day.`,
+    body: `Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Recover <b>1${icon("energy")} per second</b> between packs, even on your phone. The clock collects your roll at zero. Use <b>SKIP DAY</b> to finish early.`,
+    target: "#hud-energy",
+    targetName: "the energy meter",
   },
   {
     title: `${icon("penny")} READING PENNIES`,
-    body: "Every penny has a year, grade, authenticator and market demand. A rare mark can raise the price. Open Settings to inspect coins one by one.",
+    body: "Kozdra packs cost <b>5¢</b> for five pennies. Smaller packs have better mark odds per penny. Look for a gold rim on marked finds, or turn on <b>Inspect every penny</b> in Settings.",
   },
   {
-    title: `${icon("cash")} COPPER SPREAD`,
-    body: "You pay the bank one cent per penny. Raymond sells the copper, key dates, marks, and hype for more. Crack your first roll now and see what is inside.",
+    title: `${icon("cash")} CRACK A ROLL`,
+    body: "Drag or use WASD to look around. Tap the roll or press <b>Space</b> to crack it. Switch packs with Q and E. Press B or tap Buy to restock.",
     target: '[data-tutorial-target="crack"]',
     targetName: "the CRACK button",
   },
@@ -16748,7 +16777,7 @@ function showTiredModal(packKey) {
   });
 }
 
-function showTutorial() {
+function showTutorial(replay = false) {
   if (activeTutorialWrap || blockingModalIsOpen()) return;
   let step = 0;
   const wrap = document.createElement("div");
@@ -16758,9 +16787,10 @@ function showTutorial() {
     const tutorialStep = TUTORIAL_STEPS[step];
     const card = wrap.querySelector(".tutorial-card");
     const spotlight = wrap.querySelector(".tutorial-spotlight");
-    const target = tutorialStep.target
-      ? document.querySelector(tutorialStep.target)
-      : null;
+    const target =
+      tutorialStep.target && gsm.is("counter")
+        ? document.querySelector(tutorialStep.target)
+        : null;
     wrap.classList.toggle("has-tutorial-target", !!target);
     if (!card || !spotlight || !target) return;
 
@@ -16811,14 +16841,14 @@ function showTutorial() {
           <div style="font-family:'Press Start 2P';font-size:0.5rem;margin-top:0.75rem;opacity:.6;">${step + 1} / ${TUTORIAL_STEPS.length}</div>
           <div style="margin-top:0.875rem;display:flex;gap:0.5rem;justify-content:center;">
             <button id="tut-skip">SKIP</button>
-            <button id="tut-next" style="background:var(--accent);color:white;">${last ? `CRACK YOUR FIRST ROLL ${icon("hammer")}` : "NEXT ▶"}</button>
+            <button id="tut-next">${last ? (replay ? "DONE" : `CRACK YOUR FIRST ROLL ${icon("hammer")}`) : "NEXT ▶"}</button>
           </div>
         </section>`;
     wrap.dataset.tutorialTarget = tutorialStep.targetName || "";
     wrap.querySelector("#tut-skip").addEventListener("click", () => done());
     wrap.querySelector("#tut-next").addEventListener("click", () => {
       play("pop");
-      if (last) done(true);
+      if (last) done(!replay);
       else {
         step += 1;
         render();
@@ -16922,18 +16952,15 @@ function renderCounter() {
   }
   ensureContracts(false);
   const buyerBoard = el.querySelector("#btn-buyer-board");
-  const buyerReady = G.contracts.filter(
-    (contract) => contractProgress(contract) >= contract.count,
-  ).length;
-  const buyerNext = G.contracts
-    .map((contract) => ({
-      title: contractTitle(contract),
-      have: contractProgress(contract),
-      count: contract.count,
-    }))
-    .sort(
-      (a, b) => b.have / Math.max(1, b.count) - a.have / Math.max(1, a.count),
-    )[0] || { title: "", have: 0, count: 0 };
+  const offers = G.contracts.map((contract) => ({
+    title: contractTitle(contract),
+    have: contractProgress(contract),
+    count: contract.count,
+  }));
+  const buyerReady = offers.filter(({ have, count }) => have >= count).length;
+  const buyerNext = offers.sort(
+    (a, b) => b.have / Math.max(1, b.count) - a.have / Math.max(1, a.count),
+  )[0] || { title: "", have: 0, count: 0 };
   const buyerProgress = escapeHtml(
     t("counter.buyerNext", {
       have: Math.min(buyerNext.have, buyerNext.count),
@@ -16953,6 +16980,14 @@ function renderCounter() {
   buyerBoard.title = buyerText;
   buyerBoard.setAttribute("aria-label", buyerText);
   buyerBoard.classList.toggle("ready", buyerReady > 0);
+  if (phone) {
+    const shortcut = phone.querySelector("#phone-contracts");
+    shortcut.title = buyerText;
+    shortcut.setAttribute("aria-label", buyerText);
+    if (buyerReady) shortcut.dataset.ready = String(buyerReady);
+    else delete shortcut.dataset.ready;
+    updatePhoneBadge();
+  }
   const avail = availablePacks();
   if (!avail.includes(selPack)) selPack = avail[0] || "standard";
   const carousel = avail.length > 1;
@@ -17050,18 +17085,45 @@ function renderCounter() {
       ? t("counter.buyingLockedTitle")
       : !sample && !unlocked
         ? packLockLabel(selPack)
-        : "";
+        : packDesc(selPack);
   buy.classList.toggle("ready", sample || canBuy);
+  paintCrackButton();
+  if (counterIdleSprite && counterIdleSprite.pack !== selPack) {
+    counterIdleSprite.stop();
+    counterIdleSprite = null;
+  }
+  if (!tableView && !counterIdleSprite) {
+    counterIdleSprite = playSprite(el.querySelector("#counter-sprite"), {
+      from: 0,
+      to: 3,
+      fps: selPack === "lucky" ? 8 : 6,
+      loop: true,
+      sheet: getRollSheet(selPack),
+    });
+    counterIdleSprite.pack = selPack;
+  }
+}
+// Energy ticks only touch these controls. Never rebuild the quantity picker
+// under a player's finger while it is open.
+function paintCrackButton() {
+  const el = screensCtl.screens.counter?.container?.el;
+  if (!el) return;
   const crack = el.querySelector("#btn-crack");
+  const owned = G.packs[selPack] || 0;
+  const powered = redButtonUnlocked();
   const tooTired = owned > 0 && G.energy < packEnergyCost(selPack);
-  // When too tired the CRACK button stays clickable (it opens the TOO TIRED
-  // modal that offers END DAY / drinks), but say so plainly so it doesn't read
-  // as a dead button.
-  crack.innerHTML = tooTired
-    ? `${icon("sleep")} ${escapeHtml(t("counter.tooTired", { energy: packEnergyCost(selPack) }))}${icon("energy")}`
-    : `${escapeHtml(t("counter.crack", { owned }))} ${icon("hammer")}`;
-  crack.disabled = owned <= 0;
-  crack.title = tooTired ? t("counter.tooTiredTitle") : "";
+  const waiting = !!tableView && tooTired;
+  crack.innerHTML = waiting
+    ? `${icon("energy")} ${Math.ceil(((packEnergyCost(selPack) - G.energy) * ENERGY_RECOVERY_MS - G.energyRecoveryMs) / 1000)}s`
+    : tooTired
+      ? `${icon("sleep")} ${escapeHtml(t("counter.tooTired", { energy: packEnergyCost(selPack) }))}${icon("energy")}`
+      : `${escapeHtml(t("counter.crack", { owned }))} ${icon("hammer")}`;
+  crack.disabled = owned <= 0 || waiting;
+  crack.title = waiting
+    ? t("hud.recovery")
+    : tooTired
+      ? t("counter.tooTiredTitle")
+      : "";
   crack.classList.toggle("tired", tooTired);
   crack.classList.toggle("red-opener", powered);
   if (powered) {
@@ -17084,26 +17146,12 @@ function renderCounter() {
     !(
       !powered &&
       packMasteryUpgradeLevel("copperGod") > 0 &&
-      !buyingLocked &&
+      !packBuyingLocked() &&
       packCurrency(selPack) === "cash"
     ),
   );
   god.disabled =
     G.energy < packEnergyCost(selPack) || G.cash < packCost(selPack);
-  if (counterIdleSprite && counterIdleSprite.pack !== selPack) {
-    counterIdleSprite.stop();
-    counterIdleSprite = null;
-  }
-  if (!tableView && !counterIdleSprite) {
-    counterIdleSprite = playSprite(el.querySelector("#counter-sprite"), {
-      from: 0,
-      to: 3,
-      fps: selPack === "lucky" ? 8 : 6,
-      loop: true,
-      sheet: getRollSheet(selPack),
-    });
-    counterIdleSprite.pack = selPack;
-  }
 }
 // ---- OPEN screen ----
 let stampTimer = null,
@@ -17255,9 +17303,13 @@ function openEls() {
 function renderOpen() {
   const scr = screensCtl.screens.open;
   if (!scr || !scr.container) return;
-  if (tableView && !G.settings.inspectRolls && G.openRoll) {
-    startTableCrack(G.openRoll);
-    return;
+  const enteringInspector = document.body.dataset.phone !== "inspect";
+  if (tableView && G.openRoll) {
+    if (!G.settings.inspectRolls || G.openRoll.phase === "crack") {
+      startTableCrack(G.openRoll);
+      return;
+    }
+    mountCoinInspector();
   }
   const { empty, crack, active } = openEls();
   const el = openEls().el;
@@ -17289,7 +17341,11 @@ function renderOpen() {
   crack.style.display = roll && roll.phase === "crack" ? "block" : "none";
   active.style.display = roll && roll.phase === "reveal" ? "block" : "none";
   if (roll && roll.phase === "crack") startCrackAnimation();
-  else if (roll && roll.phase === "reveal") renderCurrentPenny();
+  else if (roll && roll.phase === "reveal") {
+    renderCurrentPenny();
+    if (tableView && enteringInspector)
+      el.querySelector("#btn-keep").focus({ preventScroll: true });
+  }
 }
 
 // "CRACKING…" as individual letters so each can bounce on its own delay,
@@ -17941,6 +17997,7 @@ function collectAllAndContinue(showSummary = true, options = {}) {
   const roll = G.openRoll;
   if (!roll || roll.phase !== "reveal") return;
   clearTimeout(advanceTimer);
+  const beforeMP = G.packMasteryPoints;
   const alreadyCollected = new Set(
     roll.collected.map((penny) => penny && penny.id).filter(Boolean),
   );
@@ -17996,17 +18053,34 @@ function collectAllAndContinue(showSummary = true, options = {}) {
     checkPennypediaMilestones(true);
     checkAchievements(true);
   }
-  finishRoll(showSummary, { skipSave: forEndDay && !showSummary });
+  finishRoll(showSummary, {
+    skipSave: forEndDay && !showSummary,
+    extraMP: G.packMasteryPoints - beforeMP,
+  });
 }
 
 function finishRoll(showSummary = true, options = {}) {
-  const { skipSave = false } = options || {};
+  const { skipSave = false, extraMP = 0 } = options || {};
   const roll = G.openRoll;
   if (!roll) return;
   roll.phase = "done";
   const packKey = roll.pack;
   G.openRoll = null;
   G.current = null;
+  const inspecting = document.body.dataset.phone === "inspect";
+  if (tableOpening?.roll === roll || inspecting) {
+    if (!showSummary) play("win");
+    showTableResult({
+      ...computeBreakdown(roll.collected),
+      mp: (roll.masteryEarned || 0) + extraMP,
+    });
+    if (showSummary && inspecting) {
+      renderTopbar();
+      gsm.setState("counter");
+      scheduleSave();
+      return;
+    }
+  }
   if (!showSummary) {
     if (!skipSave) scheduleSave();
     return;
@@ -18392,11 +18466,9 @@ function settlePackBatch(entries, powered) {
     .join(" · ");
   let message = `${escapeHtml(powered ? t("tree.cat.mastery") : packName(entries[0][0]))}: ${count} pack${count === 1 ? "" : "s"} opened for ${fmt$(total)}${finds ? ` · ${finds}` : ""}${masteryGiftLabel ? ` · MASTERY BREAKTHROUGH: ${masteryGiftLabel} added` : ""}.`;
   if (tableView && powered) {
-    tableView.crack(
-      pennyCount,
-      Array.from({ length: Math.min(batch.red, 110) }, (_, i) => i),
-      rollSummaryReducedMotion(),
-    );
+    // The visual pile uses the most recent actual finds in this batch.
+    // Its size is bounded independently of the payout and total coin count.
+    scatterTableCoins(batch.collected, rollSummaryReducedMotion());
     showTableResult(
       {
         total,
@@ -20001,7 +20073,7 @@ function renderShop() {
       const lvl = G.upgrades[key];
       const cost = upgradeCost(lvl);
       return `
-        <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+        <div class="pixel-border shop-tool">
           ${pixelIcon(def.icon, 2.25, "flex-shrink:0;")}
           <div style="flex:1;">
             <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t(`tool.${key}.name`))} [${escapeHtml(t("shop.lvl"))} ${lvl}]</div>
@@ -20022,7 +20094,7 @@ function renderShop() {
   const perPrinter = printerPenniesPerPrinter(printerTune);
   const perPrinterNext = printerPenniesPerPrinter(printerTune + 1);
   const printerRow = `
-      <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+      <div class="pixel-border shop-tool">
         <div style="line-height:1;min-width:2.25rem;text-align:center;">${icon("printer", "spr-lg")}</div>
         <div style="flex:1;">
           <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t("shop.pennyPrinters", { n: printerCount }))}</div>
@@ -20030,7 +20102,7 @@ function renderShop() {
         </div>
         <button id="shop-printer" ${buyDisabled ? "disabled" : ""} style="min-width:7rem;background:#8d5a2b;color:white;">${escapeHtml(printerLocked ? t("shop.week2") : t("shop.buyFor", { price: fmt$(nextPrinterCost) }))}</button>
       </div>
-      <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+      <div class="pixel-border shop-tool">
         <div style="line-height:1;min-width:2.25rem;text-align:center;">${icon("pipe", "spr-lg")}</div>
         <div style="flex:1;">
           <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t("shop.printerTuning"))} [${escapeHtml(t("shop.lvl"))} ${printerTune}]</div>
@@ -20048,7 +20120,7 @@ function renderShop() {
         ? t("shop.week", { n: item.unlockWeek })
         : fmt$(item.cost);
     return `
-        <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+        <div class="pixel-border shop-tool">
           <div style="line-height:1;min-width:2.25rem;text-align:center;">${icon(item.level === 1 ? "bed" : "house", "spr-lg")}</div>
           <div style="flex:1;">
             <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t(`bedding.${item.level}.name`))}</div>
@@ -21411,7 +21483,7 @@ function renderDebt() {
       </article>
       <article class="debt-stat">
         <span class="debt-stat-icon" aria-hidden="true">${icon("energy")}</span>
-        <div><span class="debt-stat-label">${escapeHtml(t("debt.energyLeft"))}</span><strong>${G.energy}/${currentEnergyMax()}</strong></div>
+        <div><span class="debt-stat-label">${escapeHtml(t("debt.energyLeft"))}</span><strong id="ledger-energy">${G.energy}/${currentEnergyMax()}</strong></div>
       </article>
       <article class="debt-stat debt-stat-red">
         <span class="debt-stat-icon" aria-hidden="true">${icon("redpenny2")}</span>
@@ -22463,7 +22535,7 @@ screensCtl.registerScreen("lost", {
   validStates: ["lost"],
   create() {
     const s = makeScreen(screensRoot);
-    s.el.innerHTML = `<div class="table-bg" style="padding:1rem;min-height:70vh;color:#f4e4bc;display:flex;align-items:center;justify-content:center;"><div id="lost-body" class="pixel-border" style="max-width:35rem;width:100%;background:#2a1a0f;padding:1rem;text-align:center;"></div></div>`;
+    s.el.innerHTML = `<section class="lost-screen"><div id="lost-body"></div></section>`;
     return s;
   },
   show() {
@@ -22476,17 +22548,12 @@ function renderLost() {
   if (!scr || !scr.container) return;
   const difficulty = difficultyDef();
   scr.container.el.querySelector("#lost-body").innerHTML = `
-      <div style="display:flex;justify-content:center;">${pixelIcon("raymond", 5)}</div>
-      <div style="font-family:'Press Start 2P';font-size:0.875rem;margin:0.625rem 0;color:#ff4444;">GAME OVER · ${escapeHtml(difficulty.name)}</div>
-      <div style="font-family:'VT323';font-size:1.35rem;line-height:1.3;max-width:25rem;margin:0 auto;">
-        ${escapeHtml(difficulty.lossMessage)}<br><br>
-        ${escapeHtml(difficulty.lossLesson)}<br><br>
-        Final debt: <b style="color:#ff6b6b;">${fmt$(G.debt)}</b>
-      </div>
-      <div style="margin-top:0.875rem;">
-        <button id="lost-start-over" style="background:var(--accent);color:white;">START OVER</button>
-    </div>`;
-  paintIcons(scr.container.el);
+    <strong>WEEK ${G.week} · ${escapeHtml(difficulty.name)}</strong>
+    <h1>GAME OVER</h1>
+    <p>${escapeHtml(difficulty.lossMessage)}</p>
+    <p>${escapeHtml(difficulty.lossLesson)}</p>
+    <p>Final debt <b>${fmt$(G.debt)}</b></p>
+    <button id="lost-start-over" type="button">START OVER</button>`;
   scr.container.el
     .querySelector("#lost-start-over")
     .addEventListener("click", () => {
@@ -22765,7 +22832,7 @@ function renderSettings() {
   if (tut)
     tut.addEventListener("click", () => {
       if (phone && !phoneFromMenu) gsm.setState("counter");
-      showTutorial();
+      showTutorial(true);
     });
   body.querySelector("#set-inspect")?.addEventListener("change", (event) => {
     G.settings.inspectRolls = event.target.checked;
@@ -23010,7 +23077,7 @@ function showDifficultySelection(onDone) {
       selPack = "kozdra";
       G.weeklyGoal = calculateCurrentWeeklyGoal();
       refillEnergy();
-      hasSave = true;
+      G.contractSigned = true;
       play(G.difficulty === "redchip" ? "thud" : "win");
       if (G.difficulty === "redchip") {
         flash();
@@ -23089,7 +23156,7 @@ const CREW_UNLOCK_CUTSCENE = [
   "Bring me copper pipes. Pipes hire assistants. Assistants mean more rolls opened before the market cools off.",
   "Each assistant gets a name, a bank-roll assignment, a budget, and an energy bar. You fund them, they buy packs, they open them at day end.",
   "If they run out of budget, they stop. If they run out of energy, they stop. Buy them drinks or let them sleep it off.",
-  `I am giving you ${CREW_UNLOCK_PIPE_GRANT} pipes to start. Open the CREW tab and build me a copper operation.`,
+  `I am giving you ${CREW_UNLOCK_PIPE_GRANT} pipes to start. Open CREW on your phone and build me a copper operation.`,
 ];
 
 function showCrewUnlockCutscene(onDone) {
@@ -23156,12 +23223,18 @@ function showCrewUnlockCutscene(onDone) {
 let tableView = null;
 let tableOpening = null;
 let tableResult = null;
+let lastReceipt = null;
 let phone = null;
 let phoneFromMenu = false;
 const fieldStates = new Set(["counter", "open"]);
-const phoneApps = new Set(
-  TABS.map((tab) => tab.state).filter((state) => state !== "counter"),
-);
+const phoneApps = new Map([
+  ...TABS.filter(({ state }) => state !== "counter").map(({ state, key }) => [
+    state,
+    key,
+  ]),
+  // The duel lobby is launched from the title screen only.
+  ["duel", "menu.duel"],
+]);
 
 function initFirstPerson() {
   phone = document.getElementById("phone");
@@ -23173,6 +23246,20 @@ function initFirstPerson() {
     KE.UI.controlBindings.formatBinding("p");
   trigger.addEventListener("click", togglePhone);
   phone.querySelector("#phone-close").addEventListener("click", togglePhone);
+  phone.addEventListener(
+    "click",
+    (event) => {
+      if (
+        event.target.closest(
+          "[data-tree-category], [data-items-tab], [data-collection-tab], [data-shop-tab], [data-settings-tab]",
+        )
+      ) {
+        phone.querySelector("#phone-body").scrollTop = 0;
+        requestAnimationFrame(centerPhoneTab);
+      }
+    },
+    true,
+  );
   phone.querySelector("#phone-home-key").addEventListener("click", phoneHome);
   phone.querySelector("#phone-back").addEventListener("click", phoneBack);
   phone
@@ -23182,16 +23269,19 @@ function initFirstPerson() {
     .querySelector("#phone-bell")
     .addEventListener("click", showOpeningBellPanel);
   document.getElementById("phone-shade").addEventListener("click", togglePhone);
-  const canvas = document.getElementById("table-view");
+  const sourceCanvas = document.getElementById("table-view");
   try {
-    tableView = window.PennyTable?.createTable(canvas, KE) || null;
+    tableView =
+      window.PennyTable?.createTable(sourceCanvas, KE, PACK_OPEN_MS / 1000) ||
+      null;
   } catch (error) {
     console.warn(
-      "Unable to initialize WebGL. Using the illustrated table.",
+      "Unable to initialize 3D rendering. Using the illustrated table.",
       error,
     );
   }
   if (!tableView) return;
+  const canvas = tableView.canvas || sourceCanvas;
 
   // Let the browser track one finger or mouse from press through release.
   // A drag looks around, a stationary primary press cracks the held pack.
@@ -23215,8 +23305,42 @@ function initFirstPerson() {
   addEventListener("keyup", (event) => tableView.key(event.code, false));
 }
 
+// Desktop and touch use the same compact sub-navigation inside the handset.
+// Scroll its own rail without moving the game or jumping up on an upgrade buy.
+function centerPhoneTab() {
+  const active = phone.querySelector(
+    ".screen.on :is(#tree-category-tabs,#collection-tabs,#items-tabs,#shop-body,#settings-body) button.active",
+  );
+  if (!active) return;
+  const rail = active.parentElement;
+  if (rail.scrollWidth <= rail.clientWidth) return;
+  const rect = active.getBoundingClientRect();
+  rail.scrollLeft +=
+    rect.left -
+    rail.getBoundingClientRect().left +
+    (rect.width - rail.clientWidth) / 2;
+}
+
 function phoneVisible() {
   return !!document.body.dataset.phone;
+}
+// Mirror each app that needs attention once. A stack of collected pennies
+// is inventory, not hundreds of alerts. The latest receipt is one unread item.
+function updatePhoneBadge() {
+  if (!phone) return;
+  const trigger = document.getElementById("btn-phone");
+  const badge = trigger.querySelector("#phone-badge");
+  const appAlerts = Object.values(phoneAppAlerts()).filter(Boolean).length;
+  const buyerAlert = phone
+    .querySelector("#phone-contracts")
+    .hasAttribute("data-ready");
+  const count = appAlerts + Number(buyerAlert) + (lastReceipt?.unread ? 1 : 0);
+  badge.hidden = !count;
+  badge.textContent = count ? String(count) : "";
+  const label =
+    t("hud.phone") + (count ? " · " + t("hud.alerts", { count }) : "");
+  trigger.setAttribute("aria-label", label);
+  trigger.title = label + " (P)";
 }
 function setPhone(mode) {
   const trigger = document.getElementById("btn-phone");
@@ -23224,15 +23348,18 @@ function setPhone(mode) {
   phone.hidden = !mode;
   document.getElementById("phone-shade").hidden = !mode;
   if (mode) {
+    if (mode === "home" && lastReceipt) {
+      lastReceipt.unread = false;
+      updatePhoneBadge();
+    }
     document.body.dataset.phone = mode;
     tableView?.reset();
     phone.querySelector("#phone-title").textContent =
       mode === "home"
         ? "KOZ OS"
-        : t(
-            TABS.find((tab) => tab.state === gsm.getState())?.key ||
-              "tab.settings",
-          );
+        : mode === "inspect"
+          ? t("hud.inspect")
+          : t(phoneApps.get(gsm.getState()));
     phone.querySelector("#phone-body").scrollTop = 0;
     phone.querySelector("#phone-back").focus({ preventScroll: true });
   } else {
@@ -23243,26 +23370,24 @@ function syncFirstPerson(from, to) {
   if (!phone) return;
   const app = phoneApps.has(to);
   const field = fieldStates.has(to);
+  if (app && !phoneApps.has(from))
+    phoneFromMenu = from === "menu" || to === "duel";
   const world =
-    !!tableView && (field || app || to === "menu" || to === "intro");
-  const immersive =
-    world && !(to === "open" && (G.settings.inspectRolls || !G.openRoll));
+    !!tableView &&
+    (field || app || to === "menu" || to === "intro" || to === "lost");
   document.body.classList.toggle("world", world);
-  document.body.classList.toggle("immersive", immersive);
-  document.body.classList.toggle("field", field || app);
+  document.body.classList.toggle("immersive", world);
+  document.body.classList.toggle("field", field || (app && !phoneFromMenu));
   if (from === "open" && to !== "open") tableOpening = null;
-  if (!field && !app) {
-    tableView?.clear();
-    clearTableResult();
-  }
+  if (!field && !app) resetTable();
 
   // Reparent the actual screen so every app uses the normal controller,
   // save state, deep links and live event handlers. No duplicate app UIs.
   if (app) {
-    if (!phoneApps.has(from)) phoneFromMenu = from === "menu";
     if (!phone.contains(screensRoot))
       phone.querySelector("#phone-body").append(screensRoot);
     setPhone("app");
+    requestAnimationFrame(centerPhoneTab);
   } else {
     if (phone.contains(screensRoot)) topbar.after(screensRoot);
     setPhone("");
@@ -23273,7 +23398,6 @@ function syncFirstPerson(from, to) {
 function refreshPhoneLabels() {
   if (!phone) return;
   const trigger = document.getElementById("btn-phone");
-  trigger.title = t("hud.phone") + " (P)";
   trigger.querySelector("span").textContent = t("hud.phone");
   phone.querySelector("#phone-bell span").textContent = t("counter.dailyLead");
   phone.querySelector("#phone-contracts span").textContent =
@@ -23281,9 +23405,11 @@ function refreshPhoneLabels() {
   phone.querySelector("#phone-tip").textContent = tableView
     ? t("hud.look")
     : "";
+  if (lastReceipt && lastReceipt.language !== G.settings.language)
+    renderReceipt();
   if (document.body.dataset.phone === "app")
     phone.querySelector("#phone-title").textContent = t(
-      TABS.find((tab) => tab.state === gsm.getState()).key,
+      phoneApps.get(gsm.getState()),
     );
 }
 function phoneHome() {
@@ -23297,12 +23423,27 @@ function phoneHome() {
     renderTopbar();
   }
   if (!gsm.is("counter")) gsm.setState("counter");
+  else renderTabs();
   phoneFromMenu = false;
+  // Make the pack's rules available on touch screens before the first sale.
+  const info = phone.querySelector("#phone-pack");
+  info.hidden = !!lastReceipt || !tableView;
+  if (!info.hidden) {
+    info.querySelector("strong").textContent = packName(selPack);
+    info.querySelector("span").textContent =
+      document.getElementById("pack-desc").textContent;
+  }
   setPhone("home");
 }
 function phoneBack() {
-  if (document.body.dataset.phone === "app") phoneHome();
+  if (document.body.dataset.phone !== "home") phoneHome();
   else togglePhone();
+}
+function mountCoinInspector() {
+  if (document.body.dataset.phone === "inspect") return;
+  phoneFromMenu = false;
+  phone.querySelector("#phone-body").append(screensRoot);
+  setPhone("inspect");
 }
 function togglePhone() {
   if (
@@ -23313,7 +23454,11 @@ function togglePhone() {
     return;
   play("pop");
   if (phoneVisible()) {
-    if (phoneApps.has(gsm.getState()))
+    if (document.body.dataset.phone === "inspect") {
+      collectAllAndContinue(false);
+      renderTopbar();
+      gsm.setState("counter");
+    } else if (phoneApps.has(gsm.getState()))
       gsm.setState(phoneFromMenu ? "menu" : "counter");
     else setPhone("");
     if (gsm.is("counter"))
@@ -23323,7 +23468,6 @@ function togglePhone() {
 
 function tableInputActive() {
   return (
-    tableView &&
     gsm.is("counter") &&
     !phoneVisible() &&
     !blockingModalIsOpen() &&
@@ -23342,7 +23486,9 @@ function handleFieldKey(event) {
     event.ctrlKey ||
     event.defaultPrevented ||
     event.target.isContentEditable ||
-    /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) ||
+    event.target.matches?.(
+      "textarea, input:not([type=checkbox],[type=range],[type=radio])",
+    ) ||
     blockingModalIsOpen()
   )
     return false;
@@ -23356,19 +23502,28 @@ function handleFieldKey(event) {
   else if (event.code === "KeyQ") pressTableButton("pack-prev");
   else if (event.code === "KeyE") pressTableButton("pack-next");
   else if (event.code === "KeyB") pressTableButton("btn-buy-pack");
+  else if (event.target.tagName === "SELECT") return false;
   else if (event.code === "Space") pressTableButton("btn-crack");
-  else if (!tableView.key(event.code, true)) return false;
+  else if (!tableView?.key(event.code, true)) return false;
   event.preventDefault();
   return true;
+}
+
+function scatterTableCoins(pennies, reduced) {
+  const coins = pennies.map((p) => ({
+    red: !!p.isRed,
+    marked: pennyMarkCount(p) > 0,
+  }));
+  tableView.crack(coins, reduced);
+  if (!reduced) play("spill");
 }
 
 function startTableCrack(roll) {
   if (tableOpening?.roll === roll) return;
   clearTableResult();
   const reduced = rollSummaryReducedMotion();
-  const reds = roll.pennies.flatMap((p, i) => (p.isRed ? [i] : []));
-  tableOpening = { roll, remaining: reduced ? 220 : 1110 };
-  tableView.crack(roll.pennies.length, reds, reduced);
+  tableOpening = { roll, remaining: reduced ? 110 : PACK_OPEN_MS };
+  scatterTableCoins(roll.pennies, reduced);
   play("crack");
 }
 
@@ -23377,17 +23532,38 @@ function clearTableResult() {
   tableResult = null;
   document.getElementById("roll-result").hidden = true;
 }
-function showTableResult({ total, count, errors, mp }, batch = false) {
+function resetTable() {
+  tableView?.clear();
+  tableOpening = null;
+  lastReceipt = null;
+  clearTableResult();
+  if (phone) phone.querySelector("#phone-receipt").hidden = true;
+  if (phone)
+    phone.querySelector("#phone-contracts").removeAttribute("data-ready");
+}
+function renderReceipt() {
+  const { total, count, errors, mp } = lastReceipt;
+  lastReceipt.language = G.settings.language;
   const result = document.getElementById("roll-result");
-  const reduced = rollSummaryReducedMotion();
-  result.innerHTML = `<b>+${fmt$(total)}</b>
-    <span>${escapeHtml(t("summary.pennyCount", { count }))} · ${escapeHtml(t("summary.marked"))} ${errors}</span>
+  result.innerHTML = `<b${total < 0 ? ' class="loss"' : ""}>${total > 0 ? "+" : ""}${fmt$(total)}</b>
+    <span>${escapeHtml(t("summary.pennyCount", { count }))} · <i class="marked-rim" aria-hidden="true"></i> ${escapeHtml(t("summary.marked"))} ${errors}</span>
     ${mp ? `<strong>${masteryStar()} +${mp}</strong>` : ""}`;
+  // Keep the last receipt on the home screen after the HUD fades. This also
+  // gives a player who pocketed a roll mid-animation the same price readout.
+  const receipt = phone.querySelector("#phone-receipt");
+  receipt.innerHTML = result.innerHTML;
+  receipt.hidden = false;
+}
+function showTableResult({ total, count, errors, mp }, batch = false) {
+  lastReceipt = { total, count, errors, mp, unread: true };
+  renderReceipt();
+  updatePhoneBadge();
+  const reduced = rollSummaryReducedMotion();
   tableResult = {
-    remaining: batch && !reduced ? 3500 : 2550,
-    delay: batch && !reduced ? 910 : 0,
+    remaining: batch && !reduced ? 2750 : 2200,
+    delay: batch && !reduced ? PACK_OPEN_MS : 0,
   };
-  result.hidden = !!tableResult.delay;
+  document.getElementById("roll-result").hidden = !!tableResult.delay;
 }
 
 function updateFirstPerson(elapsed) {
@@ -23409,31 +23585,46 @@ function updateFirstPerson(elapsed) {
       color: PACK_SPRITES[key]?.paper || pk.colors[0],
       label: key === "kozdra" ? "KOZDRA" : pk.name,
     },
-    powered: powered && !atIntro && !gsm.is("menu"),
+    powered:
+      powered && !atIntro && !gsm.is("menu")
+        ? packMasteryUpgradeHas("biggerRedButton")
+          ? 100
+          : 20
+        : 0,
     canCrack: !!roll || powered || G.packs[key] > 0,
-    atMenu: gsm.is("menu") || (phoneVisible() && phoneFromMenu),
+    atMenu:
+      gsm.is("menu") || gsm.is("lost") || (phoneVisible() && phoneFromMenu),
     atIntro,
     speaking: atIntro && tw.isOpen() && !tw.getSnapshot().isFullyTyped,
     reduceMotion: rollSummaryReducedMotion(),
-    phoneOpen: phoneVisible() || blockingModalIsOpen(),
+    phoneOpen: phoneVisible(),
+    blocked: blockingModalIsOpen(),
   });
   if (tableResult) {
     tableResult.remaining -= elapsed;
     tableResult.delay -= elapsed;
     if (tableResult.remaining <= 0) clearTableResult();
-    else if (tableResult.delay <= 0)
+    else if (
+      tableResult.delay <= 0 &&
+      document.getElementById("roll-result").hidden
+    ) {
       document.getElementById("roll-result").hidden = false;
+      paintEnergy();
+    }
   }
   if (!tableOpening || tableOpening.roll !== roll || !gsm.is("open")) return;
   tableOpening.remaining -= elapsed;
   if (tableOpening.remaining > 0) return;
   roll.phase = "reveal";
+  if (G.settings.inspectRolls) {
+    tableOpening = null;
+    comboCount = 0;
+    renderOpen();
+    revealPenny(roll.index);
+    scheduleSave();
+    return;
+  }
   collectAllAndContinue(false);
-  play("win");
-  showTableResult({
-    ...computeBreakdown(roll.collected),
-    mp: roll.masteryEarned,
-  });
   renderTopbar();
   gsm.setState("counter");
 }
@@ -23890,14 +24081,46 @@ function dayClockActive() {
   );
 }
 
-function updateDayClock(elapsedMs) {
-  if (
-    !dayClockActive() ||
-    document.hidden ||
-    overlayRoot.querySelector(".menu-scene-transition") ||
-    blockingModalIsOpen()
-  )
+// Only time between packs counts. Keeping the fractional second makes several
+// short breaks worth the same as one long break. Never spend or bank overflow.
+function recoverIdleEnergy(elapsedMs) {
+  // The clock ticks before the animation. If a frame straddles the landing,
+  // only subtract the time the pennies actually spent in flight. A manual
+  // inspection keeps the roll open until the player collects it.
+  if (G.openRoll) {
+    if (G.settings.inspectRolls || tableOpening?.roll !== G.openRoll) return;
+    elapsedMs -= tableOpening.remaining;
+  } else if (tableResult?.delay > 0) elapsedMs -= tableResult.delay;
+  if (elapsedMs <= 0) return;
+  const max = currentEnergyMax();
+  if (G.energy >= max) {
+    G.energyRecoveryMs = 0;
     return;
+  }
+  G.energyRecoveryMs += elapsedMs;
+  const recovered = Math.floor(G.energyRecoveryMs / ENERGY_RECOVERY_MS);
+  if (!recovered) return;
+  G.energy = Math.min(max, G.energy + recovered);
+  G.energyRecoveryMs =
+    G.energy === max ? 0 : G.energyRecoveryMs % ENERGY_RECOVERY_MS;
+  paintEnergy();
+  if (gsm.is("counter")) paintCrackButton();
+  if (gsm.is("shop") && G.energy === max) {
+    for (const drink of screensRoot.querySelectorAll(
+      "#shop-half-drink, #shop-full-drink, #shop-red-recharge",
+    ))
+      drink.disabled = true;
+  }
+  if (G.energy === max) scheduleSave();
+}
+
+function updateDayClock(elapsedMs) {
+  if (document.hidden || overlayRoot.querySelector(".menu-scene-transition"))
+    return;
+  const active = dayClockActive();
+  if (active || (gsm.is("settings") && G.contractSigned && !phoneFromMenu))
+    recoverIdleEnergy(elapsedMs);
+  if (!active || blockingModalIsOpen()) return;
   const before = Math.ceil(G.dayRemainingMs / 1000);
   G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
   const seconds = Math.ceil(G.dayRemainingMs / 1000);
@@ -25223,6 +25446,8 @@ function requestResetRun(onReset) {
 }
 
 function performResetRun(red) {
+  resetTable();
+  G.contractSigned = true;
   track("run_reset", {
     week: G.week,
     redGained: red,
@@ -25519,7 +25744,7 @@ function startOverAfterLoss() {
   G.settings.tutorialSeen = false;
   play("thud");
   scheduleSave();
-  hasSave = true;
+  G.contractSigned = false;
   gsm.setState("intro");
   startIntro();
 }
@@ -25577,25 +25802,29 @@ function loop(t) {
 // Keyboard: Space/Enter = keep or advance dialogue, A = collect all
 // -------------------------------------------------------------------------
 addEventListener("keydown", (e) => {
-  if (e.repeat || handleFieldKey(e)) return;
+  if (e.repeat || handleFieldKey(e) || tableOpening) return;
   if (e.code === "Space" || e.code === "Enter") {
     if (gsm.is("intro") && tw.isOpen() && e.target.tagName !== "BUTTON") {
       e.preventDefault();
       if (!tw.getSnapshot().isFullyTyped) tw.advance();
       else if (tw.current && tw.current.choices.length) tw.choose(0);
       else tw.advance();
-    } else if (gsm.is("open") && G.openRoll && G.openRoll.phase === "reveal") {
+    } else if (
+      gsm.is("open") &&
+      G.openRoll?.phase === "reveal" &&
+      !blockingModalIsOpen()
+    ) {
+      if (e.code === "Enter" && e.target.tagName === "BUTTON") return;
       e.preventDefault();
       keepCurrent();
     }
-  } else if (e.code === "KeyA" && gsm.is("open")) {
+  } else if (e.code === "KeyA" && gsm.is("open") && !blockingModalIsOpen()) {
     collectAllAndContinue();
   }
 });
   // -------------------------------------------------------------------------
   // Application boot and classic-script closure
   // -------------------------------------------------------------------------
-  initBootSplash();
   const STATES = [
     "menu",
     "intro",
@@ -25694,8 +25923,7 @@ addEventListener("keydown", (e) => {
     }
   });
 
-  let hasSave = loadSave();
-  if (!hasSave) G.settings.language = preferredLocale();
+  if (!loadSave()) G.settings.language = preferredLocale();
   G.prestige = normalizePrestige(G.prestige);
   G.albums = normalizeAlbums(G.albums);
   G.pennypedia = normalizePennypedia(G.pennypedia);
@@ -25732,7 +25960,7 @@ addEventListener("keydown", (e) => {
   // No normal navigation control targets it, so it is still effectively one-way.
   gsm.setTransitionRules({ "*": ["menu", "intro", "open", "duel"].concat(TABS.map((tab) => tab.state), "lost") });
   track("session_start", {
-    returning: !!hasSave,
+    returning: G.contractSigned,
     week: G.week,
     pwa: (new URLSearchParams(location.search).get("source") === "pwa") || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches),
   });
@@ -25744,12 +25972,14 @@ addEventListener("keydown", (e) => {
     saveDisabled = true;
     tw.close();
     G.cash = 2000; G.packs.standard = 3;
+    if (demoState === "counter") { G.packs.kozdra = 1; selPack = "kozdra"; }
     if (demoState === "crew") { G.crewUnlocked = true; G.pipes = 12; }
     if (demoState === "collection" || demoState === "market") {
       for (const p of generateRoll(424242, G.upgrades).slice(0, 12)) collectPenny(p);
     }
     if (demoState === "open") crackRoll();
     else if (demoState === "reveal") {
+      G.settings.inspectRolls = true;
       crackRoll();
       G.openRoll.phase = "reveal";
       revealPenny(0);
@@ -25819,7 +26049,7 @@ addEventListener("keydown", (e) => {
       pushHype, publishPressRelease, hireIrFirm, buyTrumpLie, pressReleaseCost,
       HYPE_HISTORY_LEN, HYPE_TICK_MS, HYPE_BASELINE, normalizeHypeSamples, hypeChartGeometry, hypeAgoLabel, renderMarket,
       LEADERBOARD_TOP_HOLD_SECONDS, LEADERBOARD_POLL_MS, recordLeaderboardStanding, pollLeaderboardStanding,
-      DAY_DURATION_MS, updateDayClock, skipDay,
+      DAY_DURATION_MS, PACK_OPEN_MS, ENERGY_RECOVERY_MS, updateDayClock, skipDay, updateFirstPerson,
       gsm, screensCtl, renderTopbar, endDay, duplicateWeeklyBoxPacks, showRecoveryPlan, showDailyLead, collectAllAndContinue, finishRoll, showRollSummary,
       showRaymondDuel, raymondDuelPackKeys, makeRaymondDuelTable, showCopperDraft, showModifierDraft,
       showTutorial, showCrewUnlockCutscene, dismissTutorialForProgression,
@@ -25855,7 +26085,9 @@ addEventListener("keydown", (e) => {
 
   renderTopbar(); renderTabs();
   finishBootSplash(!!demoState);
-  const bucketReturn = hasSave && !demoState ? collectCopperBucket(Date.now()) : null;
+  // Unsigned saves can include menu preferences but do not accrue away income.
+  if (!G.contractSigned) G.copperBucket.lastActiveAt = Date.now();
+  const bucketReturn = G.contractSigned && !demoState ? collectCopperBucket(Date.now()) : null;
   if (bucketReturn && bucketReturn.pennies > 0) {
     setTimeout(() => showCopperBucketReturn(bucketReturn), 1250);
   }
@@ -25866,6 +26098,7 @@ addEventListener("keydown", (e) => {
       saveNow();
       return;
     }
+    if (!G.contractSigned) return;
     const result = collectCopperBucket(Date.now());
     if (result.pennies > 0) showCopperBucketReturn(result);
   });

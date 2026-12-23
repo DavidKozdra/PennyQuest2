@@ -1,3 +1,32 @@
+const BOOT_LOADING_LINES = [
+  "RICH THANKS TO RAYMOND",
+  "HE KNOWS EVERYTHING",
+  "REDSHIT SINKING SHIP OF LIES",
+  "FOLEY IS A GOD",
+  "BULL STUFF MARKETING LLC SAYS COPPER IS THE BEST BUY",
+  "RAYMOND CHECKS THE WRAPPER TWICE",
+  "COPPER FUTURES ARE NOT READY FOR THIS",
+  "PENNY TRUTH LOADING",
+  "THE TABLE KNOWS",
+];
+
+// Fade into the first rendered camera view as soon as it is ready.
+function finishBootSplash(immediate) {
+  const splash = document.getElementById("boot-splash");
+  if (!splash) return;
+  if (immediate || G.settings.reduceMotion) {
+    splash.remove();
+    return;
+  }
+  const line = splash.querySelector("#boot-line");
+  line.textContent =
+    BOOT_LOADING_LINES[Math.floor(Math.random() * BOOT_LOADING_LINES.length)];
+  requestAnimationFrame(() => {
+    splash.classList.add("done");
+    setTimeout(() => splash.remove(), 300);
+  });
+}
+
 // ---- MAIN MENU screen ----
 screensCtl.registerScreen("menu", {
   validStates: ["menu"],
@@ -64,6 +93,7 @@ let menuWantsTileBg = true;
 // unlike the DOM/CSS-driven penny rain, so under reduce-motion we always
 // render the rain container (CSS then dims/freezes it, same as elsewhere).
 function renderMenuBackground() {
+  if (tableView) return;
   const scr = screensCtl.screens.menu;
   if (!scr || !scr.container) return;
   const el = scr.container.el;
@@ -112,7 +142,7 @@ function renderMenu() {
   const scr = screensCtl.screens.menu;
   if (!scr || !scr.container) return;
   const el = scr.container.el;
-  if (!tableView) renderMenuBackground();
+  renderMenuBackground();
   el.querySelector("#main-menu-root").setAttribute(
     "aria-label",
     t("menu.aria"),
@@ -141,7 +171,7 @@ function renderMenu() {
     const sequence = `<div class="main-menu-marquee-sequence">${messages.map((message, index) => `<span style="--word-delay:${index * 140}ms">${escapeHtml(message)}</span>`).join("")}</div>`;
     marqueeTrack.innerHTML = `${sequence}${sequence}`;
   }
-  el.querySelector("#menu-continue").textContent = hasSave
+  el.querySelector("#menu-continue").textContent = G.contractSigned
     ? t("menu.continue")
     : t("menu.start");
   el.querySelector("#menu-duel").textContent = t("menu.duel");
@@ -151,8 +181,8 @@ function renderMenu() {
   el.querySelector("#menu-settings").textContent = t("menu.settings");
   const note = scr.container.el.querySelector("#menu-save-note");
   if (note) {
-    note.hidden = !!tableView && !hasSave;
-    note.textContent = hasSave
+    note.hidden = !!tableView && !G.contractSigned;
+    note.textContent = G.contractSigned
       ? t("menu.saveFound", { week: G.week, day: G.day })
       : t("menu.noSave");
   }
@@ -214,7 +244,7 @@ function continueFromMenu() {
       gsm.setState("lost");
       return;
     }
-    if (hasSave) {
+    if (G.contractSigned) {
       // A page reload can interrupt the crack animation or a reveal. The
       // consumed pack and its roll are already saved, so return to the live
       // opening screen instead of sending the player to a counter with no

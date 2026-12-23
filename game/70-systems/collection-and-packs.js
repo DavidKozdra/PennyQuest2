@@ -190,6 +190,7 @@ function collectAllAndContinue(showSummary = true, options = {}) {
   const roll = G.openRoll;
   if (!roll || roll.phase !== "reveal") return;
   clearTimeout(advanceTimer);
+  const beforeMP = G.packMasteryPoints;
   const alreadyCollected = new Set(
     roll.collected.map((penny) => penny && penny.id).filter(Boolean),
   );
@@ -245,17 +246,34 @@ function collectAllAndContinue(showSummary = true, options = {}) {
     checkPennypediaMilestones(true);
     checkAchievements(true);
   }
-  finishRoll(showSummary, { skipSave: forEndDay && !showSummary });
+  finishRoll(showSummary, {
+    skipSave: forEndDay && !showSummary,
+    extraMP: G.packMasteryPoints - beforeMP,
+  });
 }
 
 function finishRoll(showSummary = true, options = {}) {
-  const { skipSave = false } = options || {};
+  const { skipSave = false, extraMP = 0 } = options || {};
   const roll = G.openRoll;
   if (!roll) return;
   roll.phase = "done";
   const packKey = roll.pack;
   G.openRoll = null;
   G.current = null;
+  const inspecting = document.body.dataset.phone === "inspect";
+  if (tableOpening?.roll === roll || inspecting) {
+    if (!showSummary) play("win");
+    showTableResult({
+      ...computeBreakdown(roll.collected),
+      mp: (roll.masteryEarned || 0) + extraMP,
+    });
+    if (showSummary && inspecting) {
+      renderTopbar();
+      gsm.setState("counter");
+      scheduleSave();
+      return;
+    }
+  }
   if (!showSummary) {
     if (!skipSave) scheduleSave();
     return;
@@ -641,11 +659,9 @@ function settlePackBatch(entries, powered) {
     .join(" · ");
   let message = `${escapeHtml(powered ? t("tree.cat.mastery") : packName(entries[0][0]))}: ${count} pack${count === 1 ? "" : "s"} opened for ${fmt$(total)}${finds ? ` · ${finds}` : ""}${masteryGiftLabel ? ` · MASTERY BREAKTHROUGH: ${masteryGiftLabel} added` : ""}.`;
   if (tableView && powered) {
-    tableView.crack(
-      pennyCount,
-      Array.from({ length: Math.min(batch.red, 110) }, (_, i) => i),
-      rollSummaryReducedMotion(),
-    );
+    // The visual pile uses the most recent actual finds in this batch.
+    // Its size is bounded independently of the payout and total coin count.
+    scatterTableCoins(batch.collected, rollSummaryReducedMotion());
     showTableResult(
       {
         total,

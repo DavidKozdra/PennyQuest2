@@ -2,6 +2,7 @@
 // Game state
 // -------------------------------------------------------------------------
 const G = {
+  contractSigned: false,
   cash: STARTING_CASH,
   debt: 0,
   debtWeeks: 0,
@@ -102,6 +103,7 @@ const G = {
   day: 1,
   dayRemainingMs: DAY_DURATION_MS,
   energy: ENERGY_MAX,
+  energyRecoveryMs: 0,
   redPennies: 0,
   printers: 0,
   printerTune: 0,
@@ -243,6 +245,7 @@ function saveNow() {
   try {
     saveApi.save({
       v: 1,
+      contractSigned: G.contractSigned,
       cash: G.cash,
       packs: G.packs,
       selectedPack: selPack,
@@ -321,6 +324,7 @@ function saveNow() {
       day: G.day,
       dayRemainingMs: Math.ceil(G.dayRemainingMs),
       energy: G.energy,
+      energyRecoveryMs: Math.floor(G.energyRecoveryMs),
       redPennies: G.redPennies,
       printers: G.printers,
       printerTune: G.printerTune,
@@ -934,6 +938,9 @@ function loadSave() {
       G.dailyLeadStamp = "";
     }
     G.openRoll = normalizeOpenRoll(data.openRoll);
+    // Keep legacy saves and any paid, in-flight roll resumable. Only new
+    // settings-only saves made before signing should replay the intro.
+    G.contractSigned = data.contractSigned !== false || !!G.openRoll;
     G.current =
       G.openRoll && G.openRoll.phase === "reveal"
         ? G.openRoll.pennies[G.openRoll.index]
@@ -1027,6 +1034,10 @@ function loadSave() {
       Math.floor(Number(data.irFirmsThisWeek) || 0),
     );
     G.energy = normalizeEnergy(data.energy ?? currentEnergyMax());
+    G.energyRecoveryMs = Math.min(
+      ENERGY_RECOVERY_MS - 1,
+      Math.max(0, finiteNumber(data.energyRecoveryMs, 0)),
+    );
     G.settings = Object.assign(
       {
         volume: 0.2,

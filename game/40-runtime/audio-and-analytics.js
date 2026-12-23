@@ -42,6 +42,21 @@ sounds.register("crack", {
     ],
   },
 });
+// A few staggered metallic taps as the first coins land on the felt.
+sounds.register("spill", {
+  path: "synth:spill",
+  volume: 0.17,
+  meta: {
+    seq: [
+      [1498, 0.1, "triangle", 345],
+      [2780, 0.09, "sine", 346],
+      [1682, 0.15, "triangle", 374],
+      [2280, 0.1, "sine", 390],
+      [1824, 0.12, "triangle", 419],
+      [1274, 0.1, "sine", 466],
+    ],
+  },
+});
 sounds.register("win", {
   path: "synth:win",
   volume: 0.25,

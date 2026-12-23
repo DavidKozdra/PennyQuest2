@@ -113,7 +113,7 @@ function showDifficultySelection(onDone) {
       selPack = "kozdra";
       G.weeklyGoal = calculateCurrentWeeklyGoal();
       refillEnergy();
-      hasSave = true;
+      G.contractSigned = true;
       play(G.difficulty === "redchip" ? "thud" : "win");
       if (G.difficulty === "redchip") {
         flash();
@@ -192,7 +192,7 @@ const CREW_UNLOCK_CUTSCENE = [
   "Bring me copper pipes. Pipes hire assistants. Assistants mean more rolls opened before the market cools off.",
   "Each assistant gets a name, a bank-roll assignment, a budget, and an energy bar. You fund them, they buy packs, they open them at day end.",
   "If they run out of budget, they stop. If they run out of energy, they stop. Buy them drinks or let them sleep it off.",
-  `I am giving you ${CREW_UNLOCK_PIPE_GRANT} pipes to start. Open the CREW tab and build me a copper operation.`,
+  `I am giving you ${CREW_UNLOCK_PIPE_GRANT} pipes to start. Open CREW on your phone and build me a copper operation.`,
 ];
 
 function showCrewUnlockCutscene(onDone) {

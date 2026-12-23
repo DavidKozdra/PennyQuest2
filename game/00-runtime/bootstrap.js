@@ -1,7 +1,6 @@
   // -------------------------------------------------------------------------
   // Application boot and classic-script closure
   // -------------------------------------------------------------------------
-  initBootSplash();
   const STATES = [
     "menu",
     "intro",
@@ -100,8 +99,7 @@
     }
   });
 
-  let hasSave = loadSave();
-  if (!hasSave) G.settings.language = preferredLocale();
+  if (!loadSave()) G.settings.language = preferredLocale();
   G.prestige = normalizePrestige(G.prestige);
   G.albums = normalizeAlbums(G.albums);
   G.pennypedia = normalizePennypedia(G.pennypedia);
@@ -138,7 +136,7 @@
   // No normal navigation control targets it, so it is still effectively one-way.
   gsm.setTransitionRules({ "*": ["menu", "intro", "open", "duel"].concat(TABS.map((tab) => tab.state), "lost") });
   track("session_start", {
-    returning: !!hasSave,
+    returning: G.contractSigned,
     week: G.week,
     pwa: (new URLSearchParams(location.search).get("source") === "pwa") || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches),
   });
@@ -150,12 +148,14 @@
     saveDisabled = true;
     tw.close();
     G.cash = 2000; G.packs.standard = 3;
+    if (demoState === "counter") { G.packs.kozdra = 1; selPack = "kozdra"; }
     if (demoState === "crew") { G.crewUnlocked = true; G.pipes = 12; }
     if (demoState === "collection" || demoState === "market") {
       for (const p of generateRoll(424242, G.upgrades).slice(0, 12)) collectPenny(p);
     }
     if (demoState === "open") crackRoll();
     else if (demoState === "reveal") {
+      G.settings.inspectRolls = true;
       crackRoll();
       G.openRoll.phase = "reveal";
       revealPenny(0);
@@ -225,7 +225,7 @@
       pushHype, publishPressRelease, hireIrFirm, buyTrumpLie, pressReleaseCost,
       HYPE_HISTORY_LEN, HYPE_TICK_MS, HYPE_BASELINE, normalizeHypeSamples, hypeChartGeometry, hypeAgoLabel, renderMarket,
       LEADERBOARD_TOP_HOLD_SECONDS, LEADERBOARD_POLL_MS, recordLeaderboardStanding, pollLeaderboardStanding,
-      DAY_DURATION_MS, updateDayClock, skipDay,
+      DAY_DURATION_MS, PACK_OPEN_MS, ENERGY_RECOVERY_MS, updateDayClock, skipDay, updateFirstPerson,
       gsm, screensCtl, renderTopbar, endDay, duplicateWeeklyBoxPacks, showRecoveryPlan, showDailyLead, collectAllAndContinue, finishRoll, showRollSummary,
       showRaymondDuel, raymondDuelPackKeys, makeRaymondDuelTable, showCopperDraft, showModifierDraft,
       showTutorial, showCrewUnlockCutscene, dismissTutorialForProgression,
@@ -261,7 +261,9 @@
 
   renderTopbar(); renderTabs();
   finishBootSplash(!!demoState);
-  const bucketReturn = hasSave && !demoState ? collectCopperBucket(Date.now()) : null;
+  // Unsigned saves can include menu preferences but do not accrue away income.
+  if (!G.contractSigned) G.copperBucket.lastActiveAt = Date.now();
+  const bucketReturn = G.contractSigned && !demoState ? collectCopperBucket(Date.now()) : null;
   if (bucketReturn && bucketReturn.pennies > 0) {
     setTimeout(() => showCopperBucketReturn(bucketReturn), 1250);
   }
@@ -272,6 +274,7 @@
       saveNow();
       return;
     }
+    if (!G.contractSigned) return;
     const result = collectCopperBucket(Date.now());
     if (result.pennies > 0) showCopperBucketReturn(result);
   });

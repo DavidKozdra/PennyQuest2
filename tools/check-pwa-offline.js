@@ -3,8 +3,9 @@
  * Browser-level offline PWA regression gate.
  *
  * Serves the production bundle, installs its service worker in Chromium,
- * verifies the generated Koz Engine browser bundle is cached, disconnects the
- * browser, and proves the game can still reload and reach the counter.
+ * verifies the local engine, renderer and styles are cached, disconnects the
+ * browser, then opens a 3D roll and the Pack Tree from the phone. Reloads
+ * offline without WebGL to check the same scene and controls on that path.
  */
 "use strict";
 
@@ -16,6 +17,14 @@ const { chromium } = require("playwright");
 const ROOT = path.resolve(__dirname, "..");
 const DIST = path.join(ROOT, "dist");
 const HOST = "127.0.0.1";
+const requiredPaths = [
+  "/index.html",
+  "/game.js",
+  "/koz-engine.js",
+  "/table3d.js",
+  "/style.css",
+  "/fps.css",
+];
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
@@ -118,29 +127,30 @@ async function run() {
       { timeout: 60_000 },
     );
 
-    const installed = await page.evaluate(async () => {
+    const installed = await page.evaluate(async (required) => {
       const keys = await caches.keys();
       const appCacheName = keys.find((key) => key.endsWith("-app"));
       if (!appCacheName)
-        return { keys, appCacheName: null, entries: 0, hasEngineBundle: false };
+        return { keys, appCacheName: null, entries: 0, missing: required };
       const cache = await caches.open(appCacheName);
       const requests = await cache.keys();
       return {
         keys,
         appCacheName,
         entries: requests.length,
-        hasEngineBundle: requests.some(
-          (request) => new URL(request.url).pathname === "/koz-engine.js",
+        missing: required.filter(
+          (path) =>
+            !requests.some((request) => new URL(request.url).pathname === path),
         ),
       };
-    });
+    }, requiredPaths);
     if (!installed.appCacheName || installed.entries < 1) {
       fail(
         `service worker did not populate its app cache (${JSON.stringify(installed)})`,
       );
     }
-    if (!installed.hasEngineBundle)
-      fail("service worker did not cache koz-engine.js");
+    if (installed.missing.length)
+      fail(`service worker missed ${installed.missing.join(", ")}`);
 
     pageErrors.length = 0;
     failedRequests.length = 0;
@@ -153,13 +163,8 @@ async function run() {
     }
 
     await page.locator("#menu-continue").click();
-    await page.waitForTimeout(900);
-    if ((await page.evaluate(() => document.body.dataset.state)) === "intro") {
-      await page.locator("#intro-skip").click();
-      await page.waitForTimeout(200);
-      const difficulty = page.locator('[data-difficulty="meh"]');
-      if (await difficulty.count()) await difficulty.click();
-    }
+    await page.locator("#intro-skip").click();
+    await page.locator('[data-difficulty="meh"]').click();
     await page.waitForFunction(
       () =>
         document.body.dataset.state === "counter" &&
@@ -168,15 +173,50 @@ async function run() {
       { timeout: 10_000 },
     );
 
-    const failedCriticalRequests = failedRequests.filter((requestUrl) => {
-      const pathname = new URL(requestUrl).pathname;
-      return (
-        pathname === "/game.js" ||
-        pathname === "/koz-engine.js" ||
-        pathname === "/style.css" ||
-        pathname === "/index.html"
-      );
+    const canvas = page.locator("#table-view");
+    async function openRoll() {
+      if (!(await canvas.isVisible()))
+        fail("offline 3D table did not initialize");
+      await canvas.click();
+      const price = page.locator("#roll-result b");
+      await price.waitFor({ state: "visible", timeout: 10000 });
+      const amount = await price.textContent();
+      // Pennies can pay zero, and marks can carry a penalty.
+      if (!/^[+-]?\$\d+\.\d{2}$/.test(amount))
+        fail(`missing price for the Kozdra pack (${amount})`);
+      if (!(await page.locator("#phone-badge").isVisible()))
+        fail("the handset did not flag the new receipt");
+      return amount;
+    }
+    const receipt = await openRoll();
+    await page.keyboard.press("p");
+    if ((await page.locator("#phone-receipt b").textContent()) !== receipt)
+      fail("the phone receipt and the table payout disagree");
+    await page.locator('#phone [data-tab="tree"]').click();
+    await page
+      .locator('#phone [data-mastery-upgrade="bigRedButton"]')
+      .waitFor();
+    await page.keyboard.press("p");
+    await page.locator("#btn-phone").waitFor({ state: "visible" });
+
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, options) {
+        return type === "webgl2" ? null : getContext.call(this, type, options);
+      };
     });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload({ waitUntil: "load", timeout: 30_000 });
+    await page.locator("#menu-continue").click();
+    await page.locator("#btn-buy-pack").click();
+    if ((await canvas.getAttribute("data-renderer")) !== "software")
+      fail("offline 3D table did not fall back to software rendering");
+    await openRoll();
+    await page.locator("#btn-phone").click();
+    await page.locator("#phone-receipt").waitFor({ state: "visible" });
+    const failedCriticalRequests = failedRequests.filter((requestUrl) =>
+      requiredPaths.includes(new URL(requestUrl).pathname),
+    );
     if (pageErrors.length)
       fail(`offline page errors: ${pageErrors.join(" | ")}`);
     if (failedCriticalRequests.length) {
@@ -187,7 +227,7 @@ async function run() {
 
     console.log(
       `check-pwa-offline: passed (${installed.entries} cached assets; ` +
-        `koz-engine.js cached; offline gameplay reached counter)`,
+        `3D rolls, phone receipts, Pack Tree and software rendering work offline)`,
     );
   } finally {
     if (browser) await browser.close();

@@ -96,7 +96,7 @@ screensCtl.registerScreen("counter", {
 const TUTORIAL_STEPS = [
   {
     title: `${icon("goal")} WEEKLY QUOTA`,
-    body: "This is Raymond's weekly target. Your cash fills the bar. Meet it before the week ends; any shortfall becomes debt.",
+    body: "Your cash fills Raymond's quota bar after old debt is paid. Reach the target before the week ends or the shortfall becomes debt.",
     target: '[data-tutorial-target="quota"]',
     targetName: "the weekly quota meter",
   },
@@ -113,20 +113,24 @@ const TUTORIAL_STEPS = [
     targetName: "the Red Penny counter",
   },
   {
-    title: `${icon("bear")} RAYMOND'S COPPER PLAY`,
-    body: "Banks still hand pennies out at face value. Raymond wants the old copper cents, key dates, and anything strange enough to sell for more.",
+    title: "YOUR PHONE",
+    body: "Tap the phone or press <b>P</b> to open your apps. Spend MP in the Tree and read your latest receipt on the home screen. A red badge means you have something to check.",
+    target: "#btn-phone",
+    targetName: "the phone",
   },
   {
     title: `${icon("pack")} TWO MINUTES A DAY`,
-    body: `Kozdra packs cost <b>5¢</b> for five pennies. Smaller packs have better mark odds per penny. Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Use <b>SKIP DAY</b> to refill early. At zero the clock collects your open pack and starts a new day.`,
+    body: `Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}${icon("energy")}</b>. Recover <b>1${icon("energy")} per second</b> between packs, even on your phone. The clock collects your roll at zero. Use <b>SKIP DAY</b> to finish early.`,
+    target: "#hud-energy",
+    targetName: "the energy meter",
   },
   {
     title: `${icon("penny")} READING PENNIES`,
-    body: "Every penny has a year, grade, authenticator and market demand. A rare mark can raise the price. Open Settings to inspect coins one by one.",
+    body: "Kozdra packs cost <b>5¢</b> for five pennies. Smaller packs have better mark odds per penny. Look for a gold rim on marked finds, or turn on <b>Inspect every penny</b> in Settings.",
   },
   {
-    title: `${icon("cash")} COPPER SPREAD`,
-    body: "You pay the bank one cent per penny. Raymond sells the copper, key dates, marks, and hype for more. Crack your first roll now and see what is inside.",
+    title: `${icon("cash")} CRACK A ROLL`,
+    body: "Drag or use WASD to look around. Tap the roll or press <b>Space</b> to crack it. Switch packs with Q and E. Press B or tap Buy to restock.",
     target: '[data-tutorial-target="crack"]',
     targetName: "the CRACK button",
   },
@@ -195,7 +199,7 @@ function showTiredModal(packKey) {
   });
 }
 
-function showTutorial() {
+function showTutorial(replay = false) {
   if (activeTutorialWrap || blockingModalIsOpen()) return;
   let step = 0;
   const wrap = document.createElement("div");
@@ -205,9 +209,10 @@ function showTutorial() {
     const tutorialStep = TUTORIAL_STEPS[step];
     const card = wrap.querySelector(".tutorial-card");
     const spotlight = wrap.querySelector(".tutorial-spotlight");
-    const target = tutorialStep.target
-      ? document.querySelector(tutorialStep.target)
-      : null;
+    const target =
+      tutorialStep.target && gsm.is("counter")
+        ? document.querySelector(tutorialStep.target)
+        : null;
     wrap.classList.toggle("has-tutorial-target", !!target);
     if (!card || !spotlight || !target) return;
 
@@ -258,14 +263,14 @@ function showTutorial() {
           <div style="font-family:'Press Start 2P';font-size:0.5rem;margin-top:0.75rem;opacity:.6;">${step + 1} / ${TUTORIAL_STEPS.length}</div>
           <div style="margin-top:0.875rem;display:flex;gap:0.5rem;justify-content:center;">
             <button id="tut-skip">SKIP</button>
-            <button id="tut-next" style="background:var(--accent);color:white;">${last ? `CRACK YOUR FIRST ROLL ${icon("hammer")}` : "NEXT ▶"}</button>
+            <button id="tut-next">${last ? (replay ? "DONE" : `CRACK YOUR FIRST ROLL ${icon("hammer")}`) : "NEXT ▶"}</button>
           </div>
         </section>`;
     wrap.dataset.tutorialTarget = tutorialStep.targetName || "";
     wrap.querySelector("#tut-skip").addEventListener("click", () => done());
     wrap.querySelector("#tut-next").addEventListener("click", () => {
       play("pop");
-      if (last) done(true);
+      if (last) done(!replay);
       else {
         step += 1;
         render();
@@ -369,18 +374,15 @@ function renderCounter() {
   }
   ensureContracts(false);
   const buyerBoard = el.querySelector("#btn-buyer-board");
-  const buyerReady = G.contracts.filter(
-    (contract) => contractProgress(contract) >= contract.count,
-  ).length;
-  const buyerNext = G.contracts
-    .map((contract) => ({
-      title: contractTitle(contract),
-      have: contractProgress(contract),
-      count: contract.count,
-    }))
-    .sort(
-      (a, b) => b.have / Math.max(1, b.count) - a.have / Math.max(1, a.count),
-    )[0] || { title: "", have: 0, count: 0 };
+  const offers = G.contracts.map((contract) => ({
+    title: contractTitle(contract),
+    have: contractProgress(contract),
+    count: contract.count,
+  }));
+  const buyerReady = offers.filter(({ have, count }) => have >= count).length;
+  const buyerNext = offers.sort(
+    (a, b) => b.have / Math.max(1, b.count) - a.have / Math.max(1, a.count),
+  )[0] || { title: "", have: 0, count: 0 };
   const buyerProgress = escapeHtml(
     t("counter.buyerNext", {
       have: Math.min(buyerNext.have, buyerNext.count),
@@ -400,6 +402,14 @@ function renderCounter() {
   buyerBoard.title = buyerText;
   buyerBoard.setAttribute("aria-label", buyerText);
   buyerBoard.classList.toggle("ready", buyerReady > 0);
+  if (phone) {
+    const shortcut = phone.querySelector("#phone-contracts");
+    shortcut.title = buyerText;
+    shortcut.setAttribute("aria-label", buyerText);
+    if (buyerReady) shortcut.dataset.ready = String(buyerReady);
+    else delete shortcut.dataset.ready;
+    updatePhoneBadge();
+  }
   const avail = availablePacks();
   if (!avail.includes(selPack)) selPack = avail[0] || "standard";
   const carousel = avail.length > 1;
@@ -497,18 +507,45 @@ function renderCounter() {
       ? t("counter.buyingLockedTitle")
       : !sample && !unlocked
         ? packLockLabel(selPack)
-        : "";
+        : packDesc(selPack);
   buy.classList.toggle("ready", sample || canBuy);
+  paintCrackButton();
+  if (counterIdleSprite && counterIdleSprite.pack !== selPack) {
+    counterIdleSprite.stop();
+    counterIdleSprite = null;
+  }
+  if (!tableView && !counterIdleSprite) {
+    counterIdleSprite = playSprite(el.querySelector("#counter-sprite"), {
+      from: 0,
+      to: 3,
+      fps: selPack === "lucky" ? 8 : 6,
+      loop: true,
+      sheet: getRollSheet(selPack),
+    });
+    counterIdleSprite.pack = selPack;
+  }
+}
+// Energy ticks only touch these controls. Never rebuild the quantity picker
+// under a player's finger while it is open.
+function paintCrackButton() {
+  const el = screensCtl.screens.counter?.container?.el;
+  if (!el) return;
   const crack = el.querySelector("#btn-crack");
+  const owned = G.packs[selPack] || 0;
+  const powered = redButtonUnlocked();
   const tooTired = owned > 0 && G.energy < packEnergyCost(selPack);
-  // When too tired the CRACK button stays clickable (it opens the TOO TIRED
-  // modal that offers END DAY / drinks), but say so plainly so it doesn't read
-  // as a dead button.
-  crack.innerHTML = tooTired
-    ? `${icon("sleep")} ${escapeHtml(t("counter.tooTired", { energy: packEnergyCost(selPack) }))}${icon("energy")}`
-    : `${escapeHtml(t("counter.crack", { owned }))} ${icon("hammer")}`;
-  crack.disabled = owned <= 0;
-  crack.title = tooTired ? t("counter.tooTiredTitle") : "";
+  const waiting = !!tableView && tooTired;
+  crack.innerHTML = waiting
+    ? `${icon("energy")} ${Math.ceil(((packEnergyCost(selPack) - G.energy) * ENERGY_RECOVERY_MS - G.energyRecoveryMs) / 1000)}s`
+    : tooTired
+      ? `${icon("sleep")} ${escapeHtml(t("counter.tooTired", { energy: packEnergyCost(selPack) }))}${icon("energy")}`
+      : `${escapeHtml(t("counter.crack", { owned }))} ${icon("hammer")}`;
+  crack.disabled = owned <= 0 || waiting;
+  crack.title = waiting
+    ? t("hud.recovery")
+    : tooTired
+      ? t("counter.tooTiredTitle")
+      : "";
   crack.classList.toggle("tired", tooTired);
   crack.classList.toggle("red-opener", powered);
   if (powered) {
@@ -531,24 +568,10 @@ function renderCounter() {
     !(
       !powered &&
       packMasteryUpgradeLevel("copperGod") > 0 &&
-      !buyingLocked &&
+      !packBuyingLocked() &&
       packCurrency(selPack) === "cash"
     ),
   );
   god.disabled =
     G.energy < packEnergyCost(selPack) || G.cash < packCost(selPack);
-  if (counterIdleSprite && counterIdleSprite.pack !== selPack) {
-    counterIdleSprite.stop();
-    counterIdleSprite = null;
-  }
-  if (!tableView && !counterIdleSprite) {
-    counterIdleSprite = playSprite(el.querySelector("#counter-sprite"), {
-      from: 0,
-      to: 3,
-      fps: selPack === "lucky" ? 8 : 6,
-      loop: true,
-      sheet: getRollSheet(selPack),
-    });
-    counterIdleSprite.pack = selPack;
-  }
 }

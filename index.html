@@ -8,9 +8,9 @@
     />
     <meta
       name="description"
-      content="Play Raymond's Penny Quest, a pixel-art penny roll cracking game about copper cents, collections, upgrades, debt, and Raymond's folding table empire."
+      content="Crack 3D penny rolls across the table from Raymond, beat the weekly quota and upgrade your gear from your phone."
     />
-    <meta name="theme-color" content="#2a1a0f" />
+    <meta name="theme-color" content="#181321" />
     <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,7 +26,7 @@
     <meta property="og:title" content="Raymond's Penny Quest" />
     <meta
       property="og:description"
-      content="Crack bank rolls, collect valuable pennies, ride copper hype, and keep Raymond paid in this pixel-art arcade economy game."
+      content="Crack 3D penny rolls, collect valuable finds, and keep Raymond paid in this first-person arcade game."
     />
     <meta property="og:image" content="./assets/images/banner.png" />
     <meta property="og:image:type" content="image/png" />
@@ -40,7 +40,7 @@
     <meta name="twitter:title" content="Raymond's Penny Quest" />
     <meta
       name="twitter:description"
-      content="A pixel-art penny roll cracking game about copper, collections, and Raymond's weekly goal."
+      content="A first-person 3D penny roll cracking game about copper, collections, and Raymond's weekly quota."
     />
     <meta name="twitter:image" content="./assets/images/banner.png" />
     <title>Raymond's Penny Quest — Koz Engine Edition</title>
@@ -72,37 +72,10 @@
   <body data-state="boot">
     <a class="skip-link" href="#screens">Skip to game</a>
 
-    <div id="boot-splash" class="boot-splash">
-      <div class="boot-splash-sprites" aria-hidden="true">
-        <i class="spr spr-lg spr-penny"></i
-        ><i class="spr spr-lg spr-redpenny2"></i>
-        <i class="spr spr-lg spr-energy"></i
-        ><i class="spr spr-lg spr-bear"></i> <i class="spr spr-lg spr-penny"></i
-        ><i class="spr spr-lg spr-energy"></i>
-        <i class="spr spr-lg spr-redpenny2"></i
-        ><i class="spr spr-lg spr-penny"></i> <i class="spr spr-lg spr-bear"></i
-        ><i class="spr spr-lg spr-energy"></i>
-        <i class="spr spr-lg spr-penny"></i
-        ><i class="spr spr-lg spr-redpenny2"></i>
-      </div>
-      <div class="boot-splash-panel pixel-border">
-        <div class="boot-splash-kicker">RAYMOND PRELOAD</div>
-        <div class="boot-splash-title">PENNY QUEST</div>
-        <canvas
-          id="boot-splash-crack"
-          width="384"
-          height="264"
-          class="boot-splash-crack"
-          role="img"
-          aria-label="Raymond cracking open a penny roll"
-        ></canvas>
-        <div class="boot-splash-bar"><div id="boot-splash-fill"></div></div>
-        <div class="boot-splash-marquee">
-          <div id="boot-splash-marquee" class="boot-splash-marquee-track">
-            RICH THANKS TO RAYMOND // HE KNOWS EVERYTHING // FOLEY IS A GOD //
-          </div>
-        </div>
-      </div>
+    <div id="boot-splash" class="boot-splash" role="status">
+      <div class="boot-coin" aria-hidden="true">1¢</div>
+      <strong>PENNY QUEST</strong>
+      <span id="boot-line">LOADING…</span>
     </div>
 
     <div class="scene" id="scene">
@@ -142,24 +115,60 @@
         aria-controls="phone"
         aria-keyshortcuts="P"
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 28 36"
-          width="28"
-          height="36"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.6"
-        >
-          <rect x="4" y="2" width="20" height="32" rx="4" />
-          <path d="M11 6h6m-5 24h4" stroke-linecap="round" />
-          <path
-            d="M9 11h4v4H9zm6 0h4v4h-4zm-6 6h4v4H9zm6 0h4v4h-4z"
-            stroke="none"
-            fill="currentColor"
+        <svg viewBox="0 0 44 64" width="44" height="64" aria-hidden="true">
+          <defs>
+            <linearGradient id="phone-sky" x1="0" y1="0" x2="0.4" y2="1">
+              <stop stop-color="#473080" />
+              <stop offset=".52" stop-color="#eb6660" />
+              <stop offset="1" stop-color="#ffd679" />
+            </linearGradient>
+          </defs>
+          <rect
+            x="2"
+            y="1.5"
+            width="40"
+            height="61"
+            rx="9"
+            fill="#170e24"
+            stroke="#ffd792"
+            stroke-width="2"
           />
+          <rect
+            x="5"
+            y="4.5"
+            width="34"
+            height="55"
+            rx="6"
+            fill="url(#phone-sky)"
+          />
+          <circle cx="16" cy="35" r="7.5" fill="#ffea8a" />
+          <path d="M5 34l14 9 9-8 11-9v25H5z" fill="#63376a" />
+          <path
+            d="M5 41l9 5 8-6 8 4 9-6v15q0 6-6 6H11q-6 0-6-6z"
+            fill="#25183c"
+          />
+          <rect x="15" y="6" width="14" height="3" rx="1.5" fill="#170e24" />
+          <path
+            d="M16 56h12"
+            stroke="#fff6d7"
+            stroke-linecap="round"
+            stroke-width="2"
+          />
+          <g fill="#fff3ce">
+            <rect x="9" y="13" width="5" height="5" rx="1.5" />
+            <rect x="17" y="13" width="5" height="5" rx="1.5" fill="#83f6c5" />
+            <rect x="25" y="13" width="5" height="5" rx="1.5" fill="#ffcc5e" />
+            <rect x="9" y="21" width="5" height="5" rx="1.5" fill="#8cd2ff" />
+            <rect x="17" y="21" width="5" height="5" rx="1.5" />
+          </g>
         </svg>
         <span></span><kbd>P</kbd>
+        <b
+          id="phone-badge"
+          class="notification-count"
+          aria-hidden="true"
+          hidden
+        ></b>
       </button>
       <div id="phone-shade" hidden></div>
       <section id="phone" aria-label="Koz OS" hidden>
@@ -201,6 +210,11 @@
                 <i class="spr spr-megaphone" aria-hidden="true"></i
                 ><span></span>
               </button>
+            </div>
+            <div id="phone-receipt" hidden></div>
+            <div id="phone-pack" hidden>
+              <strong></strong>
+              <span></span>
             </div>
             <div id="phone-tip"></div>
           </div>

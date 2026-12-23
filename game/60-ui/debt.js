@@ -77,7 +77,7 @@ function renderDebt() {
       </article>
       <article class="debt-stat">
         <span class="debt-stat-icon" aria-hidden="true">${icon("energy")}</span>
-        <div><span class="debt-stat-label">${escapeHtml(t("debt.energyLeft"))}</span><strong>${G.energy}/${currentEnergyMax()}</strong></div>
+        <div><span class="debt-stat-label">${escapeHtml(t("debt.energyLeft"))}</span><strong id="ledger-energy">${G.energy}/${currentEnergyMax()}</strong></div>
       </article>
       <article class="debt-stat debt-stat-red">
         <span class="debt-stat-icon" aria-hidden="true">${icon("redpenny2")}</span>

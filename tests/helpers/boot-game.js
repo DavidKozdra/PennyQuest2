@@ -18,6 +18,20 @@ const { join } = require("node:path");
 const ROOT = join(__dirname, "..", "..");
 const COMPAT = join(ROOT, "game", "engine-compat");
 
+// A jsdom test suite shares one window. Release the previous game's global
+// listeners on each simulated page load so one key press reaches one game.
+const bootCleanup = [];
+function trackBootEvents(target) {
+  const add = target.addEventListener;
+  target.addEventListener = (...args) => {
+    add.apply(target, args);
+    bootCleanup.push(() => target.removeEventListener(...args));
+  };
+  return () => {
+    target.addEventListener = add;
+  };
+}
+
 function buildEngine() {
   const compat = (p) => require(join(COMPAT, p));
   return {
@@ -65,6 +79,7 @@ function buildEngine() {
 function bootGame({ localStorage: seedStorage = null, seed = 1337 } = {}) {
   const src = readFileSync(join(ROOT, "game.js"), "utf8");
 
+  for (const cleanup of bootCleanup.splice(0)) cleanup();
   window.localStorage.clear();
   if (seedStorage) {
     for (const [k, v] of Object.entries(seedStorage))
@@ -77,7 +92,7 @@ function bootGame({ localStorage: seedStorage = null, seed = 1337 } = {}) {
   // included), which would make UI-flow tests pass for the wrong reason.
   const html = readFileSync(join(ROOT, "index.html"), "utf8");
   document.body.innerHTML = html.slice(
-    html.indexOf("<body>") + 6,
+    html.indexOf(">", html.indexOf("<body")) + 1,
     html.indexOf('<script src="koz-engine.js"'),
   );
   document.body.removeAttribute("data-phone");
@@ -133,7 +148,7 @@ function bootGame({ localStorage: seedStorage = null, seed = 1337 } = {}) {
   // The skeleton above covers every id game.js looks up at boot. Anything still
   // missing gets a detached stub so boot survives, but the containers that matter
   // for UI flow (overlay-root, screens, tabrow) are real nodes in the document.
-  const realGet = document.getElementById.bind(document);
+  const realGet = window.Document.prototype.getElementById.bind(document);
   document.getElementById = (id) =>
     realGet(id) || Object.assign(document.createElement("canvas"), { id });
 
@@ -141,6 +156,8 @@ function bootGame({ localStorage: seedStorage = null, seed = 1337 } = {}) {
   // globals (where `window` is jsdom's), unlike vm.runInThisContext which would
   // compile into Node's realm and blow up on `window`.
   const realNow = Date.now;
+  const restoreWindow = trackBootEvents(window);
+  const restoreDocument = trackBootEvents(document);
   Date.now = () => seed;
   try {
     // eslint-disable-next-line no-new-func
@@ -153,6 +170,8 @@ function bootGame({ localStorage: seedStorage = null, seed = 1337 } = {}) {
     )(window, document, window.location, window.localStorage);
   } finally {
     Date.now = realNow;
+    restoreWindow();
+    restoreDocument();
   }
 
   if (!window.PQ_TEST.core) {

@@ -32,18 +32,23 @@ function loop(t) {
 // Keyboard: Space/Enter = keep or advance dialogue, A = collect all
 // -------------------------------------------------------------------------
 addEventListener("keydown", (e) => {
-  if (e.repeat || handleFieldKey(e)) return;
+  if (e.repeat || handleFieldKey(e) || tableOpening) return;
   if (e.code === "Space" || e.code === "Enter") {
     if (gsm.is("intro") && tw.isOpen() && e.target.tagName !== "BUTTON") {
       e.preventDefault();
       if (!tw.getSnapshot().isFullyTyped) tw.advance();
       else if (tw.current && tw.current.choices.length) tw.choose(0);
       else tw.advance();
-    } else if (gsm.is("open") && G.openRoll && G.openRoll.phase === "reveal") {
+    } else if (
+      gsm.is("open") &&
+      G.openRoll?.phase === "reveal" &&
+      !blockingModalIsOpen()
+    ) {
+      if (e.code === "Enter" && e.target.tagName === "BUTTON") return;
       e.preventDefault();
       keepCurrent();
     }
-  } else if (e.code === "KeyA" && gsm.is("open")) {
+  } else if (e.code === "KeyA" && gsm.is("open") && !blockingModalIsOpen()) {
     collectAllAndContinue();
   }
 });

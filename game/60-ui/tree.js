@@ -507,9 +507,9 @@ function renderMasteryTree(root, only, header) {
         }),
       );
       return `
-        <section class="pixel-border" style="background:#f4e4bc;padding:0.75rem;">
-          <div style="font-family:'Press Start 2P';font-size:0.625rem;color:#1a0f08;margin-bottom:0.625rem;">${escapeHtml(t(`branch.${branch}.title`))}</div>
-          <div style="font-family:'VT323';font-size:1rem;color:#5a2a0f;margin-bottom:0.75rem;">${escapeHtml(t(`branch.${branch}.copy`))}</div>
+        <section class="mastery-branch pixel-border">
+          <h3>${escapeHtml(t(`branch.${branch}.title`))}</h3>
+          <p>${escapeHtml(t(`branch.${branch}.copy`))}</p>
           <div class="unlock-tree-grid mastery-tree" data-tree-connections style="--mastery-lanes:${lanes};">${nodes}</div>
         </section>`;
     })

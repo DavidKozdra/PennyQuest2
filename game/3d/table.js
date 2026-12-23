@@ -3,11 +3,27 @@ import { createPennies } from "./pennies";
 import { forest, desk } from "./forest";
 import { raymond } from "./raymond";
 import { smooth } from "./art";
+import { createSoftwareRenderer } from "./software";
 
-export function createTable(canvas, engine) {
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
-  if (!gl) return null;
-  const renderer = new T.WebGLRenderer({ canvas, context: gl });
+export function createTable(canvas, engine, openingSeconds = 0.56) {
+  let gl, renderer;
+  try {
+    gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+    if (gl) {
+      renderer = new T.WebGLRenderer({ canvas, context: gl });
+      canvas.dataset.renderer = "webgl2";
+    }
+  } catch {
+    // GPU access can fail at context creation or during driver setup. A
+    // canvas already bound to GL can't supply a 2D drawing context.
+    if (gl) {
+      const replacement = canvas.cloneNode(false);
+      canvas.replaceWith(replacement);
+      canvas = replacement;
+    }
+  }
+  renderer ??= createSoftwareRenderer(canvas);
+  if (!renderer) return null;
   const rig = engine.Rendering3D.cameraRig;
   const rng = new engine.World.seededRng.SeededStream(72111);
   const random = () => rng.random();
@@ -24,12 +40,16 @@ export function createTable(canvas, engine) {
   const lantern = desk(scene, random);
   const bear = raymond(scene);
   const pennies = createPennies(scene, camera, random);
+  // Speed up only the hand, coin and camera choreography. Idle motion,
+  // controls and Raymond's dialogue stay on the normal clock.
+  const actionRate = 1.12 / openingSeconds;
   let width = 0,
     height = 0,
     time = 0,
-    age = -0.001,
+    actionTime = -0.001,
     portrait = false;
   let introTime = 0,
+    phoneShift = 0,
     look = { yaw: 0, pitch: 0 },
     dragging = null,
     lastMove = 0;
@@ -64,6 +84,7 @@ export function createTable(canvas, engine) {
       speaking,
       reduceMotion,
       phoneOpen,
+      blocked,
     },
   ) {
     if (!canvas.clientWidth || !canvas.clientHeight) return;
@@ -80,17 +101,20 @@ export function createTable(canvas, engine) {
     }
     time += dt;
     const t = reduceMotion ? 0 : time;
-    if (age >= 0) {
-      age += dt;
-      if (age > 1.95) age = -0.28;
-    } else age = Math.min(-0.0001, age + dt);
+    // The price is already credited at 1.12. Keep the settled faces in view
+    // for a beat before Raymond takes them. A new crack interrupts this part.
+    if (actionTime >= 0) {
+      actionTime += dt * actionRate;
+      if (actionTime > 2.56) actionTime = -0.28;
+    } else actionTime = Math.min(-0.0001, actionTime + dt * actionRate);
+    const age = reduceMotion ? (actionTime >= 0 ? 1.55 : -0.001) : actionTime;
     const focus =
-      age < 0 ? 0 : smooth(0.15, 0.86, age) - smooth(1.48, 1.95, age);
+      age < 0 ? 0 : smooth(0.15, 0.86, age) - smooth(1.94, 2.56, age);
     introTime = atIntro ? introTime + dt : 0;
     const input = controller.sample();
-    if (!phoneOpen && !atMenu && !atIntro && input.active)
+    if (!phoneOpen && !blocked && !atMenu && !atIntro && input.active)
       pan(dt * input.x * 440, dt * input.y * 400);
-    if (atMenu || atIntro || phoneOpen) reset();
+    if (atMenu || atIntro || phoneOpen || blocked) reset();
     if (!dragging && time - lastMove > 1.5) {
       const factor = 1 - rig.exponentialSmoothingAlpha(3, dt);
       look.yaw *= factor;
@@ -110,9 +134,15 @@ export function createTable(canvas, engine) {
       { deltaSeconds: dt, frequencyHz: 12 },
     );
     Object.assign(center, target);
+    // Leave Raymond in the uncovered part of the view beside the handset.
+    const phoneTarget = phoneOpen && !portrait ? 1 : 0;
+    phoneShift +=
+      (phoneTarget - phoneShift) *
+      (reduceMotion || portrait ? 1 : rig.exponentialSmoothingAlpha(13, dt));
+    const cameraX = atMenu && !portrait ? -1.25 : 0;
     const pose = rig.computeFirstPersonPose({
       focus: {
-        x: atMenu && !portrait ? -1.25 : 0,
+        x: cameraX + (0.92 - cameraX) * phoneShift,
         z: atIntro
           ? 2.48 - (portrait ? 0.37 : 1.03) * approach
           : 2.52 - zoom * 0.69,
@@ -130,7 +160,8 @@ export function createTable(canvas, engine) {
     camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     landscape(t, portrait);
     lantern(t);
-    bear(t, speaking && !reduceMotion);
+    const collect = smooth(1.91, 2.34, age) - smooth(2.34, 2.56, age);
+    bear(t, speaking && !reduceMotion, collect);
     pennies.update({
       time: t,
       age,
@@ -143,6 +174,7 @@ export function createTable(canvas, engine) {
     renderer.render(scene, camera);
   }
   return {
+    canvas,
     frame,
     reset,
     key: (code, down) => controller.setKey(code, down),
@@ -163,13 +195,14 @@ export function createTable(canvas, engine) {
       dragging = null;
       return tap;
     },
-    crack(count, reds, reduceMotion) {
+    crack(coins, reduceMotion) {
       reset();
-      age = reduceMotion ? 1.26 : 0;
-      pennies.scatter(count, reds, portrait);
+      actionTime = reduceMotion ? 1.26 : 0;
+      pennies.scatter(coins, portrait);
     },
     clear() {
-      age = -0.001;
+      actionTime = -0.001;
+      phoneShift = 0;
       reset();
     },
   };

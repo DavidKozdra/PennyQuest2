@@ -12,6 +12,23 @@ function paintDayClock() {
   );
 }
 
+function paintEnergy() {
+  const meter = topbar.querySelector("#hud-energy");
+  if (!meter) return;
+  const max = currentEnergyMax();
+  const energy = `${G.energy}/${max}`;
+  meter.querySelector("#energy-value").textContent = energy;
+  const ledger = document.getElementById("ledger-energy");
+  if (ledger) ledger.textContent = energy;
+  meter.querySelector(".energy-fill").style.width =
+    Math.min(100, (G.energy / max) * 100) + "%";
+  meter.classList.toggle(
+    "charging",
+    G.energy < max && !G.openRoll && !(tableResult?.delay > 0),
+  );
+  meter.classList.toggle("low", G.energy < minimumOwnedPackEnergy());
+}
+
 function renderTopbar() {
   const brandText = "RAYMOND'S PENNY QUEST";
   const brandWave = [...brandText]
@@ -38,7 +55,7 @@ function renderTopbar() {
         <span class="chip-sep"></span>
         <span class="goalbar-group">
           <span class="goalbar-caption">${icon("goal")} QUOTA ${fmt$(quotaCash)} / ${fmt$(goal)}</span>
-          <span class="goalbar${goalMet ? " met" : ""}">
+          <span class="goalbar${goalMet ? " met" : ""}" role="progressbar" aria-label="Weekly quota" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(goal, quotaCash)}" aria-valuetext="${fmt$(quotaCash)} / ${fmt$(goal)}">
             <span class="goalbar-fill" style="width:${goalPct}%"></span>
             <span class="goalbar-label">${goalMet ? "QUOTA MET" : `${fmt$(Math.max(0, goal - quotaCash))} TO GO`}</span>
           </span>
@@ -48,8 +65,9 @@ function renderTopbar() {
       </div>
       <div class="chip chip-date">${icon("calendar")} Wk ${G.week}·D${G.day}/${DAYS_PER_WEEK}
         <span class="chip-sep"></span>
-        ${icon("energy")} ${G.energy}/${currentEnergyMax()}
-        <span class="weekbar"><div class="${G.energy < minimumOwnedPackEnergy() ? "low" : ""}" style="width:${Math.min(100, (G.energy / currentEnergyMax()) * 100)}%"></div></span>
+        <span id="hud-energy" title="${escapeHtml(t("hud.recovery"))}">${icon("energy")}<span id="energy-value"></span>
+          <span class="energy-track" aria-hidden="true"><span class="energy-fill"></span></span>
+        </span>
       </div>
       <div class="chip chip-packs" data-tutorial-target="mp" title="Every opened pack earns one spendable Pack Mastery Point">
         ${icon("pack")} ${Object.values(G.packs).reduce((a, b) => a + b, 0)}
@@ -65,6 +83,8 @@ function renderTopbar() {
       ${G.debt > 0 ? `<div class="chip debt">DEBT: ${fmt$(G.debt)}</div>` : ""}`;
   paintIcons(topbar);
   paintDayClock();
+  paintEnergy();
+  updatePhoneBadge();
   topbar.querySelector("#btn-end-day").addEventListener("click", skipDay);
   topbar.querySelector(".mp-balance").addEventListener("click", () => {
     if (!dayClockActive() || blockingModalIsOpen()) return;
@@ -115,21 +135,30 @@ function bindHorizontalScrollCues(
   requestAnimationFrame(update);
 }
 
+// The handset and its app icons must agree even when only the HUD updates.
+function phoneAppAlerts() {
+  return {
+    shop: G.cash >= SHOP_PROMPT_CASH && !G.shopVisited,
+    tree: G.packMasteryPoints >= TREE_PROMPT_MP && !G.treeVisited,
+    crew:
+      G.crewUnlocked &&
+      (!G.crewVisited ||
+        G.pennyWorkers.some(
+          (worker) =>
+            worker.enabled && worker.budget < workerPackCost(worker.packKey),
+        )),
+    items: G.dollars.length > 0 && walletDollarCount() === 0,
+  };
+}
+
 function renderTabs() {
   tabrow.innerHTML = "";
   refreshPhoneLabels();
   tabrow.setAttribute("role", "tablist");
-  if (gsm.is("lost") || gsm.is("menu")) return;
+  if (gsm.is("lost") || gsm.is("menu")) return updatePhoneBadge();
   let activeTab = null;
   const rollInProgress = !!(G.openRoll && G.openRoll.phase !== "done");
-  const promptShop = G.cash >= SHOP_PROMPT_CASH && !G.shopVisited;
-  const promptTree = G.packMasteryPoints >= TREE_PROMPT_MP && !G.treeVisited;
-  const crewNeedsBudget = G.pennyWorkers.some(
-    (worker) =>
-      worker.enabled && worker.budget < workerPackCost(worker.packKey),
-  );
-  const promptCrew = G.crewUnlocked && (!G.crewVisited || crewNeedsBudget);
-  const promptItems = G.dollars.length > 0 && walletDollarCount() === 0;
+  const alerts = phoneAppAlerts();
   for (const tab of TABS) {
     if (tab.id === "crew" && !G.crewUnlocked) continue;
     const b = document.createElement("button");
@@ -151,19 +180,12 @@ function renderTabs() {
       b.classList.add("active");
       activeTab = b;
     }
-    if (tab.id === "shop" && promptShop) {
-      b.classList.add("shop-attention");
-      b.setAttribute("aria-label", `${label} (!)`);
-    }
-    if (tab.id === "tree" && promptTree) {
-      b.classList.add("tree-attention");
-      b.setAttribute("aria-label", `${label} (!)`);
-    }
-    if (
-      (tab.id === "crew" && promptCrew) ||
-      (tab.id === "items" && promptItems)
-    ) {
-      b.classList.add("tab-notifier");
+    if (alerts[tab.id]) {
+      b.classList.add(
+        tab.id === "shop" || tab.id === "tree"
+          ? tab.id + "-attention"
+          : "tab-notifier",
+      );
       b.setAttribute("aria-label", `${label} (!)`);
     }
     b.addEventListener("click", () => {
@@ -181,7 +203,7 @@ function renderTabs() {
     });
     tabrow.appendChild(b);
   }
-  if (phone) return;
+  if (phone) return updatePhoneBadge();
   bindHorizontalScrollCues(tabrow, tabrow.parentElement, "mobile-nav");
   // The phone layout uses a horizontal tab rail. State changes can be driven
   // by overlays and demo/deep links as well as taps, so focus scrolling alone

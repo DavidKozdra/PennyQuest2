@@ -1,40 +1,76 @@
 # Raymond's Penny Quest
 
-A browser incremental game about cracking rolls of pennies, grading the copper, and
-building an increasingly unhinged coin empire under the watchful eye of Raymond the bear.
-Buy $0.50 bank rolls, crack them for grades, marks, key dates, and the occasional red
-penny; sell into a drifting "copper hype" market; pay Raymond his weekly rent; and reinvest
-into printers, factories, mines, and a hired crew.
+Raymond has an offer. Spend two minutes a day cracking penny rolls at his table, sell
+him the copper, and try to make his weekly quota. Collect key dates, marks, and rare
+red pennies as you build up a crew and a coin business.
 
-Built on the published **Koz Engine Lib** npm package.
-No image assets for gameplay — coins, icons, and effects are all drawn or sprite-sheeted at build time.
+![A taped Kozdra roll held across the table from Raymond](docs/screenshots/first-person.jpg)
 
-![Cracking rolls at Raymond's folding table](docs/screenshots/counter.png)
+## Controls
+
+| Action | Keyboard or controller | Mouse or touch |
+| --- | --- | --- |
+| Look around the table | WASD, arrow keys or the left gamepad stick | Drag the scene |
+| Crack a roll | Space | Click or tap the scene or the Crack button |
+| Switch packs | Q / E | Use the arrows beside the pack name |
+| Buy the selected quantity | B | Use the gold Buy button |
+| Open or put away the phone | P | Use the phone at bottom right or the close button |
+| Return to the phone home screen | Escape | Use the back arrow or the home bar |
+| Open the Pack Tree | P, then select Tree | Tap the MP star |
+| Finish today | Tab to Skip Day and press Enter | Tap the red Skip Day button |
+
+A roll cracks in **0.56 seconds**. The camera follows the pennies onto the felt,
+where a gold rim identifies a marked find. The payout shows the total sale price,
+the number of pennies and marks, and the MP you earned. Turn on **Inspect every penny**
+in the phone’s Settings to choose marks and keep coins individually inside the phone.
+
+Devices without WebGL 2 use a software renderer that draws the same 3D scene at a
+lower resolution.
+
+| Cracking a roll | The five pennies and their total |
+| --- | --- |
+| ![A 3D roll breaking open](docs/screenshots/opening.jpg) | ![The payout and MP on the table](docs/screenshots/payout.jpg) |
 
 ## Running the game
 
-Install dependencies and build the browser artifacts once, then serve the static site:
+Install dependencies and build the browser files, then serve the static site.
 
 ```sh
 npm install
-npm run build:engine
-python3 -m http.server 8000
+npm run build
+python3 -m http.server 8000 --directory dist
 # then open http://localhost:8000/index.html
 ```
 
 Any static file server works. Progress is saved to `localStorage`, so the same origin and
 port will restore your run.
 
-The production build is an offline-first PWA. Its service worker installs only after the
-complete gameplay bundle—including local fonts, the engine bundle, the sorting puzzle, icons,
-and music—is cached successfully. Run `npm run build` to stage that bundle in `dist/`; the
-build automatically precaches every shipped file and derives a new cache version from those
-files, so new assets require no service-worker edits and updates remain atomic.
+The production build is an offline-first PWA. Its service worker installs after caching
+the whole game, including the fonts, engine, sorting puzzle, icons, Three.js renderer
+and music. `npm run build` stages the
+bundle in `dist/` and generates a cache version from its contents. Run
+`npm run check:pwa-offline` after building to verify the opening, phone receipts,
+the Tree app and software rendering in an offline Chromium session.
 
 ## How it plays
 
-- **Counter** — Raymond's folding table. Flip through pack types and **crack** them. Each
-  crack costs energy; when you run out, **End Day**.
+- **Counter** — A Kozdra pack costs 5¢ for five pennies held together with duct tape.
+  A Copper Gold roll contains 50. Smaller rolls have better ordinary mark odds per penny.
+  Special packs can also have their own guaranteed finds.
+- **Two-minute days** — The countdown runs during play and while browsing phone apps.
+  Settings, blocking dialogs and hidden tabs pause the clock. At zero or on **Skip Day**,
+  any unpaid pennies in the open roll are collected before the day closes.
+- **Energy** — Regain 1 energy per second between rolls, up to your current cap.
+  Short breaks add up. Browsing the phone lets you recharge. If you run out, the
+  Crack button counts down and becomes available as soon as you have enough energy.
+- **Quota** — The bar below your cash shows how much you can put toward this week’s
+  payment after clearing older debt. It turns green when you have enough.
+- **Phone** — Open the Tree, Shop, Collection, Items, Debt, leaderboard and Settings.
+  Crew appears when you unlock it. The Buyer Board and today’s lead have home shortcuts.
+  The red badge counts apps that need attention and one unread receipt. Open the
+  home screen to read your latest receipt. It stays there until you leave the run.
+
+  ![Koz OS in front of the first-person table](docs/screenshots/phone.jpg)
 - **Collection** — every penny you've kept, filterable by key date / error / mint. Grades run
   from *Mint* down to *GOD DAMN IT GOD DAMN IT*.
   - **Albums** fill as visual coin books across Bronze, Silver, Gold, Complete, and Insane
@@ -42,35 +78,33 @@ files, so new assets require no service-worker edits and updates remain atomic.
   - **Pennypedia** is a permanent museum of missing silhouettes and exact variants, retaining
     first-found date, best grade/value, source pack, count, and Raymond lore.
 
-  ![Collection grid](docs/screenshots/collection.png)
-
-- **Items** — a six-slot editable Dollar wallet and a Charm collection. Wallet Dollars are
-  worthless to Raymond but modify pack values, marks, and rolls; the Energy and Smudge Charms
+- **Items** — a six-slot editable Dollar wallet and a Charm collection. Wallet Dollars
+  modify pack values, marks and rolls. The Energy and Smudge Charms
   passively preserve excess energy and make Smudge Marks possible in every week.
 
 - **Shop** — upgrades (magnifier, gloves, grader contact, copper radar), energy drinks,
   printers, and the higher-tier empire buildings as they unlock. Its **Gumball Machine** costs
   5 MP per roll and can drop Charms, free pack bundles, Dollars, or nothing.
 
-  ![Raymond's deals](docs/screenshots/shop.png)
-
-- **Market** — the copper speculation index. Hype multiplies every find and drifts on a timer;
-  you can spend on marketing (press releases, endorsements) to push it — with escalating cost
-  and eventual blowback.
-
-  ![Copper speculation market](docs/screenshots/market.png)
+- **Market** — find the copper speculation index in the Shop. Hype affects penny values
+  and drifts over time. Press releases and endorsements can push it higher.
 
 - **Crew** — hired workers (unlocks after week 2) who crack packs for you using pipe currency.
-- **Debt** — Raymond's ledger. He collects weekly rent that doubles monthly. **Reset Run**
+- **Debt** — Raymond collects his quota each week, paying down old debt first. **Reset Run**
   keeps purchased Tree upgrades, red pennies, Pennypedia discoveries, and album tiers while
   resetting Copper Draft permits, the active collection, and machinery.
 - **Raymond's Terms** — every run receives three clauses that can change pack prices and
   availability, weekly goals, drop odds, valuations, or copper-hype volatility.
-- **Copper Draft** — choose one of three permits each week and stack them into a focused
-  run build: error hunting, raw coins, red odds, energy, cheap packs, debt control, and more.
-- **Pack Mastery** — every opened pack earns a permanent mastery point. Spend points on
-  Rubber Bands, Boxes, Uber/Amazon automation, and the 10,000-point Copper God bulk opener;
-  the original 10/50/250/1000 pack milestones still improve odds, value, and bank discounts.
+- **Copper Draft** — choose one of three permits each week to improve mark odds, raise
+  coin values, save energy, get cheaper packs or reduce debt.
+- **Pack Mastery** — Open packs to earn MP. Spend them on permanent upgrades in Tree → Pack Tree.
+  - **Guilty Pockets** unlocks purchases of 2, 5, 10, 25 and 50 packs across five ranks.
+  - **Big Red Button** opens 20% of stored packs, rounded up once across the inventory.
+    It starts with the selected type. **Bigger Red Button** opens the entire stock.
+    Both use no energy. Saved packs and mastery gifts wait for your next press.
+    Very large batches show up to 160 coins on the felt. The total includes every penny.
+  - **Dividend Deliveries** pays 5% of cash on hand, rounded down to whole pennies, at
+    day’s end before machinery, crew and weekly dues.
 - **Dollar Tree** — permanent, mutually exclusive mastery branches that alter Gumball Dollar
   odds, distribute free marks, specialize Raymond/Smudge pennies, or permanently trade pack
   buying for five free triple-value CEO packs each day.
@@ -78,32 +112,31 @@ files, so new assets require no service-worker edits and updates remain atomic.
   backgrounded. Its permanent Tree branch upgrades collection speed and away-time capacity,
   and a return popup shows exactly what accrued.
 
-  ![Raymond's ledger](docs/screenshots/debt.png)
-
 - **Settings** — cash out red pennies, volume, UI scale, and accessibility toggles (reduced
   flashing / motion).
 
-  ![Settings](docs/screenshots/settings.png)
-
-Energy caps at 60 and rises with bedding upgrades. Weekly goals scale with the week number;
-cash on hand does not raise the next quota. Much of the tuning (cost ratios, drop odds, unlock
-weeks) lives as named constants at the top of the `PENNY CORE` block in [game.js](game.js).
+Starting energy depends on difficulty, and bedding upgrades increase the cap.
+Weekly goals scale with the week number. Balance constants and pack definitions
+live in [game/10-config/](game/10-config/).
 
 ## Project layout
 
 | Path | What it is |
 | --- | --- |
-| [index.html](index.html) | Entry point; loads the generated engine bundle, then boots `game.js`. |
+| [index.html](index.html) | Loads the engine and renderer before starting the game. |
 | [koz-engine.js](koz-engine.js) | Generated browser bundle for the focused `koz-engine-lib` imports PennyQuest uses. |
-| [game.js](game.js) | The whole game. `PENNY CORE` (headless logic) + DOM screens/rendering. |
-| [style.css](style.css) | All styling — the Balatro-ish CRT / paper look. |
+| [game.js](game.js) | Generated from [game/manifest.json](game/manifest.json). Edit the listed source files and run `npm run build:game`. |
+| [game/3d/](game/3d/) | Three.js scene, coin physics, procedural models and Koz Engine camera. Bundled locally as `table3d.js` by `npm run build:game`. |
+| [first-person.js](game/60-ui/first-person.js) | Input, roll playback and phone app navigation. |
+| [fps.css](fps.css) | First-person HUD and phone layout. |
+| [style.css](style.css) | Shared controls, screens and the illustrated fallback. |
 | [game/engine-compat/](game/engine-compat/) | Narrow host compatibility modules for APIs not yet shipped by `koz-engine-lib@0.1.0`. |
 | [data/](data/) | `game-content.json` (single content source), item and icon sprite definitions, world maps. |
 | [tools/](tools/) | `build-icon-atlas.js` (rasterizes icon sprites into the atlas) and `editor-server.js`. |
 | [editor/](editor/) | Content/world editor UI served by the editor server. |
 | [assets/images/](assets/images/) | Generated UI icon atlas (`ui-icons.png` / `.json` / `.css`). |
 
-The game only bundles the specific engine modules it needs; the imports live in
+The game bundles the Koz Engine controls, camera rig and other modules listed in
 [game/engine-browser-entry.js](game/engine-browser-entry.js).
 
 ## Tooling

@@ -1,7 +1,6 @@
 import * as T from "three";
 import {
   box,
-  clamp01,
   cylinder,
   group,
   mesh,
@@ -161,43 +160,73 @@ function wrapper(tape, color, label) {
   });
 }
 
+function buttonLegend(label) {
+  const map = texture(256, 256, (ctx, w, h) => {
+    ctx.strokeStyle = "#ffb18e";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, 120, 0, tau);
+    ctx.stroke();
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    ctx.font = "bold 94px monospace";
+    ctx.fillStyle = "#a80d17";
+    ctx.fillText(label, 128, 142, 211);
+    ctx.fillStyle = "#ffedc3";
+    ctx.fillText(label, 128, 136, 211);
+  });
+  return new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+}
+
 export function createPennies(scene, camera, random) {
   const { geo, mat } = mint();
-  const coin = (parent, r, h, x, y, z) => {
-    const m = mesh(parent, geo, mat, x, y, z);
-    m.scale.set(r, h, r);
-    return m;
-  };
-  // Assorted piles along the rails leave the middle clear for live finds.
-  for (const [x, z, n] of [
+  const model = new T.Object3D();
+  // The piles along the rails are static. Draw the coins as one mesh.
+  const piles = [
     [1.69, -0.65, 11],
     [1.89, -0.24, 5],
     [1.63, -0.29, 7],
     [-1.59, 0.02, 4],
     [-1.72, 0.34, 7],
     [1.61, 0.55, 3],
-  ]) {
+  ];
+  const loose = 20;
+  const change = new T.InstancedMesh(
+    geo,
+    mat,
+    loose + piles.reduce((count, pile) => count + pile[2], 0),
+  );
+  scene.add(change);
+  let index = 0;
+  function placeCoin(x, y, z, r, h) {
+    model.position.set(x, y, z);
+    model.rotation.set(0, random() * tau, 0);
+    model.scale.set(r, h, r);
+    model.updateMatrix();
+    change.setMatrixAt(index++, model.matrix);
+  }
+  for (const [x, z, n] of piles) {
     shade(scene, x, 0.003, z, 0.65, 0.58);
     for (let i = 0; i < n; i++)
-      coin(
-        scene,
-        0.115,
-        0.035,
+      placeCoin(
         x + 0.025 * random(),
         0.018 + i * 0.035,
         z + 0.02 * random(),
-      ).rotation.y = random() * tau;
+        0.115,
+        0.035,
+      );
   }
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < loose; i++) {
     const x = (1.55 + random() * 0.89) * (i % 2 ? 1 : -1),
       z = random() * 1.4 - 0.25;
-    coin(scene, 0.103, 0.028, x, 0.014, z).rotation.y = tau * random();
+    placeCoin(x, 0.014, z, 0.103, 0.028);
     shade(scene, x, 0.002, z, 0.37, 0.35);
   }
   const held = group(camera);
   const palms = [hand(held, -1), hand(held, 1)];
   const roll = group(held);
-  const stack = group(roll);
+  const stack = new T.InstancedMesh(geo, mat, 100);
+  roll.add(stack);
   const rolls = new Map();
   const tapeGeo = new T.CylinderGeometry(0.104, 0.104, 1, 32, 1, true);
   // Put the UV seam on the back of the bundle.
@@ -205,9 +234,16 @@ export function createPennies(scene, camera, random) {
   const wrap = mesh(roll, tapeGeo, null);
   wrap.rotation.z = -Math.PI / 2;
   const halves = [-1, 1].map((side) => {
-    const half = mesh(held, tapeGeo, null);
-    half.rotation.z = (-side * Math.PI) / 2;
-    return half;
+    // Retain the correct half of the printed name on each torn sleeve.
+    const cut = tapeGeo.clone();
+    const uv = cut.attributes.uv;
+    const pos = cut.attributes.position;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setY(i, uv.getY(i) * 0.5 + (side > 0 ? 0.5 : 0));
+      if (pos.getY(i) * side < 0)
+        pos.setY(i, pos.getY(i) + 0.043 * Math.cos(i * 2.4));
+    }
+    return mesh(held, cut, null);
   });
   const plunger = group(scene, 0, 0.021, 0.45);
   shade(plunger, 0, 0.005, 0, 1.72, 1.3);
@@ -220,11 +256,44 @@ export function createPennies(scene, camera, random) {
   const keyLight = new T.PointLight("#ff250f", 0.55, 1.1);
   keyLight.position.set(0, 0.47, 0);
   button.add(keyLight);
-  const pool = new T.InstancedMesh(geo, mat, 110);
+  const legends = [buttonLegend("20%"), buttonLegend("100%")];
+  const inscription = mesh(
+    button,
+    new T.CircleGeometry(0.278, 32),
+    legends[0],
+    0,
+    0.371,
+    0,
+  );
+  inscription.rotation.x = -Math.PI / 2;
+  // A single pack always gets one model per penny. Large automatic presses
+  // use a bounded pile while the gameplay ledger still settles every penny.
+  const pool = new T.InstancedMesh(geo, mat, 160);
   pool.frustumCulled = false;
   scene.add(pool);
-  const shadows = [];
-  const model = new T.Object3D();
+  // The raised gold rim is on the obverse. It turns with the actual marked
+  // penny, even if that penny also has the special red finish.
+  const ring = new T.RingGeometry(0.874, 0.961, 36);
+  ring.rotateX(-Math.PI / 2);
+  ring.translate(0, 0.52, 0);
+  const marks = new T.InstancedMesh(
+    ring,
+    new T.MeshBasicMaterial({ color: "#ffed78" }),
+    pool.instanceMatrix.count,
+  );
+  marks.frustumCulled = false;
+  scene.add(marks);
+  const shadow = shade(scene, 0, 0, 0, 0.32, 0.32, 0.55);
+  shadow.removeFromParent();
+  const shadows = new T.InstancedMesh(
+    shadow.geometry,
+    shadow.material,
+    pool.instanceMatrix.count,
+  );
+  shadows.frustumCulled = false;
+  scene.add(shadows);
+  const copper = new T.Color("#ffffff"),
+    red = new T.Color("#ff3527");
   let toss = [],
     currentKey = "",
     halfLength = 0;
@@ -241,43 +310,41 @@ export function createPennies(scene, camera, random) {
       half.material = wrap.material;
       half.scale.y = coverage * 0.49;
     }
-    stack.clear();
-    // The outer ridges and end faces remain visible either side of the sleeve.
-    const count = Math.min(20, size);
-    const step = (2 * halfLength) / count;
-    for (let i = 0; i < count; i++) {
-      const penny = coin(
-        stack,
-        0.098,
-        step * 0.95,
-        -halfLength + (i + 0.5) * step,
-        0,
-        0,
-      );
-      penny.rotation.z = -Math.PI / 2;
+    stack.count = Math.min(stack.instanceMatrix.count, size);
+    const step = (2 * halfLength) / stack.count;
+    model.scale.set(0.098, step * 0.95, 0.098);
+    model.rotation.set(0, 0, -Math.PI / 2);
+    for (let i = 0; i < stack.count; i++) {
+      model.position.set(-halfLength + (i + 0.5) * step, 0, 0);
+      model.updateMatrix();
+      stack.setMatrixAt(i, model.matrix);
     }
+    stack.instanceMatrix.needsUpdate = true;
+    stack.computeBoundingSphere();
   };
 
-  function scatter(count, redIndices, portrait) {
-    toss = Array.from(
-      { length: Math.min(count, pool.instanceMatrix.count) },
-      (_, i) => {
-        if (!shadows[i]) shadows[i] = shade(scene, 0, 0.023, 0, 0.32, 0.32);
-        const angle = i * 2.39996 + random() * 0.32;
-        const radius = Math.sqrt((i + 0.35) / count);
-        const duration = 0.46 + 0.22 * random();
-        const x = radius * Math.sin(angle) * (portrait ? 0.56 : 1.02);
-        const z = radius * Math.cos(angle) * 0.61 + 0.18;
-        return {
-          x,
-          z,
-          duration,
-          spin: random() * tau,
-          red: redIndices.includes(i),
-          delay: (i / count) * 0.115,
-        };
-      },
-    );
+  function scatter(coins, portrait) {
+    const visible = Math.min(coins.length, pool.instanceMatrix.count);
+    const perLayer = portrait ? 17 : 37;
+    const spots = Math.min(perLayer, visible);
+    // A golden-angle spiral gives each resting coin a stable place on the
+    // felt. Extra layers land a little later, avoiding intersecting faces.
+    toss = Array.from({ length: visible }, (_, i) => {
+      const spot = i % spots;
+      const layer = Math.floor(i / spots);
+      const angle = spot * 2.39996 + random() * 0.062;
+      const radius = Math.sqrt((spot + 0.33) / spots);
+      return {
+        x: radius * Math.sin(angle) * (portrait ? 0.52 : 1.04),
+        z: radius * Math.cos(angle) * 0.64 + 0.18,
+        y: 0.042 + layer * 0.034,
+        duration: 0.49 + random() * 0.14,
+        spin: random() * tau,
+        red: coins[i].red,
+        marked: coins[i].marked,
+        delay: (i / visible) * 0.18,
+      };
+    });
   }
 
   // Ballistic release followed by two damped bounces, friction, and a
@@ -287,6 +354,8 @@ export function createPennies(scene, camera, random) {
       startY = automated ? 0.46 : 1.17,
       startZ = automated ? 0.45 : 1.19;
     pool.count = 0;
+    marks.count = 0;
+    shadows.count = 0;
     for (let i = 0; i < toss.length; i++) {
       const p = toss[i];
       const age = t - p.delay;
@@ -308,23 +377,36 @@ export function createPennies(scene, camera, random) {
       const settle = 1 - smooth(0, 0.42, post);
       const tilt =
         (1 - u) * (tau * 1.4 + p.spin) + settle * Math.cos(post * 33) * 0.68;
-      const x = p.x * u * slide;
-      const z = startZ + (p.z - startZ) * u * slide;
+      // After the price appears, slide the two halves of the pile under
+      // Raymond's paws. Stagger each coin by its original release time.
+      const collect = smooth(1.73, 2.16, age);
+      if (collect === 1) continue;
+      const paw = p.x < 0 ? -1 : 1;
+      const x = p.x * u * slide * (1 - collect) + paw * collect;
+      const z =
+        (startZ + (p.z - startZ) * u * slide) * (1 - collect) - 1.23 * collect;
       model.position.set(
         x,
-        0.044 + lift + bounce + 0.08 * Math.abs(Math.sin(tilt)),
+        p.y + lift + bounce + 0.08 * Math.abs(Math.sin(tilt)),
         z,
       );
       model.rotation.set(tilt, p.spin + u * tau, 0.47 * tilt);
       model.scale.set(0.105, 0.034, 0.105);
       model.updateMatrix();
       pool.setMatrixAt(pool.count, model.matrix);
-      pool.setColorAt(pool.count++, new T.Color(p.red ? "#ff3527" : "#ffffff"));
-      shadows[i].visible = true;
-      shadows[i].position.set(x, 0.023, z);
-      shadows[i].material.opacity = 0.6 * (1 - clamp01(lift));
+      pool.setColorAt(pool.count++, p.red ? red : copper);
+      if (p.marked) marks.setMatrixAt(marks.count++, model.matrix);
+      if (p.y < 0.07 && lift < 0.84) {
+        model.position.set(x, 0.023, z);
+        model.rotation.set(-Math.PI / 2, 0, 0);
+        model.scale.setScalar(1 - lift);
+        model.updateMatrix();
+        shadows.setMatrixAt(shadows.count++, model.matrix);
+      }
     }
     pool.instanceMatrix.needsUpdate = true;
+    marks.instanceMatrix.needsUpdate = true;
+    shadows.instanceMatrix.needsUpdate = true;
     if (pool.instanceColor) pool.instanceColor.needsUpdate = true;
   }
 
@@ -339,9 +421,14 @@ export function createPennies(scene, camera, random) {
       const reenter = 1 - smooth(-0.28, 0, age);
       const recoil = rise - split;
       const sway = Math.sin(time * 1.65) * 0.006;
-      plunger.visible = powered;
+      // Drop the plunger below the table while the pile lands.
+      const sink = smooth(0.19, 0.52, age) - smooth(2.34, 2.56, age);
+      plunger.visible = !!powered && sink < 1;
+      plunger.position.y = 0.021 - sink * 0.54;
+      plunger.scale.setScalar(powered === 100 ? 1.15 : 1);
+      inscription.material = legends[powered === 100 ? 1 : 0];
       button.position.y = -0.1 * (rise - smooth(0.22, 0.46, age));
-      held.visible = showHands && canCrack && (!cracking || age < 0.86);
+      held.visible = showHands && (!cracking || age < 0.86);
       held.position.set(
         0,
         -0.204 + sway + recoil * 0.093 - exit * 0.45 - reenter * 0.38,
@@ -353,7 +440,7 @@ export function createPennies(scene, camera, random) {
         -0.38 + Math.sin(time * 0.84) * 0.045,
         0.045 + recoil * 0.16,
       );
-      roll.visible = !powered && (!cracking || age < 0.2);
+      roll.visible = canCrack && !powered && (!cracking || age < 0.2);
       for (const [i, palm] of palms.entries()) {
         const side = i ? 1 : -1;
         if (powered) {
@@ -364,6 +451,10 @@ export function createPennies(scene, camera, random) {
             -0.04 - recoil * 0.52,
           );
           palm.rotation.z = 0.25 + recoil;
+        } else if (!canCrack && !cracking) {
+          palm.visible = true;
+          palm.position.set(side * 0.405, -0.245, -0.08);
+          palm.rotation.z = side * 0.72;
         } else {
           palm.visible = true;
           palm.position.set(
@@ -382,8 +473,7 @@ export function createPennies(scene, camera, random) {
         );
         half.rotation.z = -Math.PI / 2 + side * split * 0.5;
       }
-      for (const shadow of shadows) shadow.visible = false;
-      pool.visible = cracking && age >= 0.2;
+      marks.visible = shadows.visible = pool.visible = cracking && age >= 0.2;
       if (pool.visible) flight(age - 0.2, powered);
     },
   };

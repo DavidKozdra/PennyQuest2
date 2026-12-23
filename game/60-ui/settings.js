@@ -270,7 +270,7 @@ function renderSettings() {
   if (tut)
     tut.addEventListener("click", () => {
       if (phone && !phoneFromMenu) gsm.setState("counter");
-      showTutorial();
+      showTutorial(true);
     });
   body.querySelector("#set-inspect")?.addEventListener("change", (event) => {
     G.settings.inspectRolls = event.target.checked;

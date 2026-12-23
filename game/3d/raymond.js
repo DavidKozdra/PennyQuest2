@@ -122,15 +122,17 @@ export function raymond(scene) {
   oval(head, "#663638", 0.135, 0.027, 0.087, -0.072, -0.118, 1.202);
   for (const side of [-1, 1])
     oval(head, "#080610", 0.066, 0.041, 0.042, side * 0.134, -0.257, 1.25);
-  return (time, speaking = false) => {
+  return (time, speaking = false, collect = 0) => {
     head.position.y = 1.45 + Math.sin(time * 1.83) * 0.025;
     head.rotation.y = Math.sin(time * 0.91) * 0.034;
-    head.rotation.x = 0.025 + Math.sin(time * 1.63) * 0.017;
+    head.rotation.x = 0.025 + Math.sin(time * 1.63) * 0.017 + collect * 0.06;
     chin.position.y =
       -0.62 - (speaking ? 0.052 + 0.047 * Math.cos(20 * time) : 0);
     const blink = Math.min(1, Math.abs(((time + 1.4) % 5.1) - 4.7) * 10);
     for (const eye of eyes) eye.scale.y = blink;
-    for (const [i, paw] of paws.entries())
-      paw.rotation.x = -0.012 * Math.sin(1.6 * time + i);
+    for (const [i, paw] of paws.entries()) {
+      paw.position.z = 1.64 + 0.12 * collect;
+      paw.rotation.x = -0.012 * Math.sin(1.6 * time + i) - 0.11 * collect;
+    }
   };
 }

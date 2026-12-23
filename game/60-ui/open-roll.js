@@ -148,9 +148,13 @@ function openEls() {
 function renderOpen() {
   const scr = screensCtl.screens.open;
   if (!scr || !scr.container) return;
-  if (tableView && !G.settings.inspectRolls && G.openRoll) {
-    startTableCrack(G.openRoll);
-    return;
+  const enteringInspector = document.body.dataset.phone !== "inspect";
+  if (tableView && G.openRoll) {
+    if (!G.settings.inspectRolls || G.openRoll.phase === "crack") {
+      startTableCrack(G.openRoll);
+      return;
+    }
+    mountCoinInspector();
   }
   const { empty, crack, active } = openEls();
   const el = openEls().el;
@@ -182,7 +186,11 @@ function renderOpen() {
   crack.style.display = roll && roll.phase === "crack" ? "block" : "none";
   active.style.display = roll && roll.phase === "reveal" ? "block" : "none";
   if (roll && roll.phase === "crack") startCrackAnimation();
-  else if (roll && roll.phase === "reveal") renderCurrentPenny();
+  else if (roll && roll.phase === "reveal") {
+    renderCurrentPenny();
+    if (tableView && enteringInspector)
+      el.querySelector("#btn-keep").focus({ preventScroll: true });
+  }
 }
 
 // "CRACKING…" as individual letters so each can bounce on its own delay,

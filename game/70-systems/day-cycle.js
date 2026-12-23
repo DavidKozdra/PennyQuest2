@@ -451,14 +451,46 @@ function dayClockActive() {
   );
 }
 
-function updateDayClock(elapsedMs) {
-  if (
-    !dayClockActive() ||
-    document.hidden ||
-    overlayRoot.querySelector(".menu-scene-transition") ||
-    blockingModalIsOpen()
-  )
+// Only time between packs counts. Keeping the fractional second makes several
+// short breaks worth the same as one long break. Never spend or bank overflow.
+function recoverIdleEnergy(elapsedMs) {
+  // The clock ticks before the animation. If a frame straddles the landing,
+  // only subtract the time the pennies actually spent in flight. A manual
+  // inspection keeps the roll open until the player collects it.
+  if (G.openRoll) {
+    if (G.settings.inspectRolls || tableOpening?.roll !== G.openRoll) return;
+    elapsedMs -= tableOpening.remaining;
+  } else if (tableResult?.delay > 0) elapsedMs -= tableResult.delay;
+  if (elapsedMs <= 0) return;
+  const max = currentEnergyMax();
+  if (G.energy >= max) {
+    G.energyRecoveryMs = 0;
     return;
+  }
+  G.energyRecoveryMs += elapsedMs;
+  const recovered = Math.floor(G.energyRecoveryMs / ENERGY_RECOVERY_MS);
+  if (!recovered) return;
+  G.energy = Math.min(max, G.energy + recovered);
+  G.energyRecoveryMs =
+    G.energy === max ? 0 : G.energyRecoveryMs % ENERGY_RECOVERY_MS;
+  paintEnergy();
+  if (gsm.is("counter")) paintCrackButton();
+  if (gsm.is("shop") && G.energy === max) {
+    for (const drink of screensRoot.querySelectorAll(
+      "#shop-half-drink, #shop-full-drink, #shop-red-recharge",
+    ))
+      drink.disabled = true;
+  }
+  if (G.energy === max) scheduleSave();
+}
+
+function updateDayClock(elapsedMs) {
+  if (document.hidden || overlayRoot.querySelector(".menu-scene-transition"))
+    return;
+  const active = dayClockActive();
+  if (active || (gsm.is("settings") && G.contractSigned && !phoneFromMenu))
+    recoverIdleEnergy(elapsedMs);
+  if (!active || blockingModalIsOpen()) return;
   const before = Math.ceil(G.dayRemainingMs / 1000);
   G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
   const seconds = Math.ceil(G.dayRemainingMs / 1000);

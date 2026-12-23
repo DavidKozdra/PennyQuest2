@@ -271,7 +271,8 @@ const STRINGS = {
     "counter.table": "RAYMOND'S FOLDING TABLE",
     "counter.stats": ({ opened, avg }) =>
       `Total Opened: ${opened} • Avg Roll: ${avg}`,
-    "counter.packCount": ({ size }) => `${size} pennies • `,
+    "counter.packCount": ({ size }) =>
+      `${size} ${size === 1 ? "penny" : "pennies"} • `,
     "counter.toCrack": "to crack",
     "counter.mastery": "MASTERY",
     "counter.trained": "TRAINED",
@@ -5623,7 +5624,8 @@ Object.assign(STRINGS.en, {
   ]),
   "summary.title": "ROLL BREAKDOWN",
   "summary.totalValue": "Total value",
-  "summary.pennyCount": ({ count }) => `${count} pennies`,
+  "summary.pennyCount": ({ count }) =>
+    `${count} ${count === 1 ? "penny" : "pennies"}`,
   "summary.type.bad": "Bad roll",
   "summary.type.normal": "Normal roll",
   "summary.type.good": "Good roll",
@@ -5774,6 +5776,9 @@ Object.assign(STRINGS.es, {
 
 Object.assign(STRINGS.en, {
   "hud.phone": "PHONE",
+  "hud.recovery": "Recover 1 energy per second between packs.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "notification" : "notifications"}`,
   "hud.look":
     "Drag or use WASD to look around. Tap the roll or press Space to crack it. Q / E switch packs. B buys the selected pack.",
   "hud.inspect": "Inspect every penny",
@@ -5801,6 +5806,9 @@ Object.assign(STRINGS.en, {
 });
 Object.assign(STRINGS.es, {
   "hud.phone": "TELÉFONO",
+  "hud.recovery": "Recuperas 1 de energía por segundo entre paquetes.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "notificación" : "notificaciones"}`,
   "hud.look":
     "Arrastra o usa WASD para mirar. Toca el rollo o pulsa Espacio para abrirlo. Q / E cambian el paquete. B compra.",
   "hud.inspect": "Inspeccionar cada centavo",
@@ -5829,6 +5837,8 @@ Object.assign(STRINGS.es, {
 });
 Object.assign(STRINGS.fr, {
   "hud.phone": "TÉLÉPHONE",
+  "hud.recovery": "Récupère 1 point d’énergie par seconde entre les packs.",
+  "hud.alerts": ({ count }) => `${count} notification${count === 1 ? "" : "s"}`,
   "hud.look":
     "Glissez ou utilisez WASD pour regarder. Touchez le rouleau ou appuyez sur Espace pour l’ouvrir. Q / E changent le pack. B pour acheter.",
   "hud.inspect": "Examiner chaque pièce",
@@ -5857,6 +5867,9 @@ Object.assign(STRINGS.fr, {
 });
 Object.assign(STRINGS.de, {
   "hud.phone": "HANDY",
+  "hud.recovery": "Zwischen Packs erhältst du 1 Energie pro Sekunde.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "Mitteilung" : "Mitteilungen"}`,
   "hud.look":
     "Ziehen oder WASD zum Umsehen. Antippen oder Leertaste zum Öffnen. Q / E wechseln das Pack. B zum Kaufen.",
   "hud.inspect": "Jeden Cent prüfen",
@@ -5884,6 +5897,8 @@ Object.assign(STRINGS.de, {
 });
 Object.assign(STRINGS.ja, {
   "hud.phone": "スマホ",
+  "hud.recovery": "開封していない間は、毎秒エネルギーが1回復します。",
+  "hud.alerts": ({ count }) => `通知 ${count} 件`,
   "hud.look":
     "ドラッグかWASDで見回す。タップかスペースで開封。Q / Eでパック変更、Bで購入。",
   "hud.inspect": "1枚ずつ調べる",
@@ -5911,6 +5926,9 @@ Object.assign(STRINGS.ja, {
 });
 Object.assign(PT_STRINGS, {
   "hud.phone": "CELULAR",
+  "hud.recovery": "Recupera 1 de energia por segundo entre pacotes.",
+  "hud.alerts": ({ count }) =>
+    `${count} ${count === 1 ? "notificação" : "notificações"}`,
   "hud.look":
     "Arraste ou use WASD para olhar. Toque no rolo ou pressione Espaço para abrir. Q / E trocam o pacote. B compra.",
   "hud.inspect": "Examinar cada centavo",
@@ -5939,6 +5957,8 @@ Object.assign(PT_STRINGS, {
 });
 Object.assign(ZH_STRINGS, {
   "hud.phone": "手机",
+  "hud.recovery": "不开包时每秒恢复 1 点能量。",
+  "hud.alerts": ({ count }) => `${count} 条通知`,
   "hud.look": "拖动或用 WASD 环顾。点按或按空格键开包。Q / E 切换，B 购买。",
   "hud.inspect": "逐枚查看",
   "hud.inspectHint": "选择标记，逐枚收集硬币，关闭自动整卷收取。",
@@ -5963,6 +5983,8 @@ Object.assign(ZH_STRINGS, {
 });
 Object.assign(KO_STRINGS, {
   "hud.phone": "휴대폰",
+  "hud.recovery": "팩을 열지 않는 동안 초당 에너지가 1 회복됩니다.",
+  "hud.alerts": ({ count }) => `알림 ${count}개`,
   "hud.look":
     "드래그 또는 WASD로 둘러보고 탭이나 스페이스로 개봉하세요. Q / E로 팩을 바꾸고 B로 구매합니다.",
   "hud.inspect": "페니 하나씩 살피기",

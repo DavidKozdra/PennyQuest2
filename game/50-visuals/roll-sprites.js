@@ -318,18 +318,6 @@ function getRollSheet(packKey) {
   return rollSheets[key];
 }
 
-const BOOT_LOADING_LINES = [
-  "RICH THANKS TO RAYMOND",
-  "HE KNOWS EVERYTHING",
-  "REDSHIT SINKING SHIP OF LIES",
-  "FOLEY IS A GOD",
-  "BULL STUFF MARKETING LLC SAYS COPPER IS THE BEST BUY",
-  "RAYMOND CHECKS THE WRAPPER TWICE",
-  "COPPER FUTURES ARE NOT READY FOR THIS",
-  "PENNY TRUTH LOADING",
-  "THE TABLE KNOWS",
-];
-
 // Sprite players ticked from the master rAF loop
 const spritePlayers = new Set();
 function playSprite(canvas, opts) {

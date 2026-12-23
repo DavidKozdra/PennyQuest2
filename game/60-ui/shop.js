@@ -94,7 +94,7 @@ function renderShop() {
       const lvl = G.upgrades[key];
       const cost = upgradeCost(lvl);
       return `
-        <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+        <div class="pixel-border shop-tool">
           ${pixelIcon(def.icon, 2.25, "flex-shrink:0;")}
           <div style="flex:1;">
             <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t(`tool.${key}.name`))} [${escapeHtml(t("shop.lvl"))} ${lvl}]</div>
@@ -115,7 +115,7 @@ function renderShop() {
   const perPrinter = printerPenniesPerPrinter(printerTune);
   const perPrinterNext = printerPenniesPerPrinter(printerTune + 1);
   const printerRow = `
-      <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+      <div class="pixel-border shop-tool">
         <div style="line-height:1;min-width:2.25rem;text-align:center;">${icon("printer", "spr-lg")}</div>
         <div style="flex:1;">
           <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t("shop.pennyPrinters", { n: printerCount }))}</div>
@@ -123,7 +123,7 @@ function renderShop() {
         </div>
         <button id="shop-printer" ${buyDisabled ? "disabled" : ""} style="min-width:7rem;background:#8d5a2b;color:white;">${escapeHtml(printerLocked ? t("shop.week2") : t("shop.buyFor", { price: fmt$(nextPrinterCost) }))}</button>
       </div>
-      <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+      <div class="pixel-border shop-tool">
         <div style="line-height:1;min-width:2.25rem;text-align:center;">${icon("pipe", "spr-lg")}</div>
         <div style="flex:1;">
           <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t("shop.printerTuning"))} [${escapeHtml(t("shop.lvl"))} ${printerTune}]</div>
@@ -141,7 +141,7 @@ function renderShop() {
         ? t("shop.week", { n: item.unlockWeek })
         : fmt$(item.cost);
     return `
-        <div class="pixel-border" style="background:#1a0f08;color:#f4e4bc;padding:0.625rem;display:flex;gap:0.625rem;align-items:center;">
+        <div class="pixel-border shop-tool">
           <div style="line-height:1;min-width:2.25rem;text-align:center;">${icon(item.level === 1 ? "bed" : "house", "spr-lg")}</div>
           <div style="flex:1;">
             <div style="font-family:'Press Start 2P';font-size:0.625rem;">${escapeHtml(t(`bedding.${item.level}.name`))}</div>
