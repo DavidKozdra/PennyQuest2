@@ -143,10 +143,8 @@ function phoneAppAlerts() {
     crew:
       G.crewUnlocked &&
       (!G.crewVisited ||
-        G.pennyWorkers.some(
-          (worker) =>
-            worker.enabled && worker.budget < workerPackCost(worker.packKey),
-        )),
+        (G.pennyWorkers.some((worker) => worker.enabled) &&
+          !Object.values(G.packs).some((count) => count > 0))),
     items: G.dollars.length > 0 && walletDollarCount() === 0,
   };
 }

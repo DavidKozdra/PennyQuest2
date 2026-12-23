@@ -1,7 +1,7 @@
 // A depth-buffered renderer for devices with WebGL 2 disabled. It takes the
 // same Three.js camera, geometry, instance transforms and textures as the GPU
 // path. Keep the working resolution bounded on phones and slow desktops.
-import { Matrix3, Matrix4, Vector3, DoubleSide } from "three";
+import { Frustum, Sphere, Matrix3, Matrix4, Vector3, DoubleSide } from "three";
 
 const corner = new Vector3(),
   edge = new Vector3(),
@@ -66,15 +66,19 @@ function paintData(material) {
   if (
     previous &&
     previous.map === material.map &&
-    previous.version === material.map?.version
+    previous.version === material.map?.version &&
+    previous.tint.equals(material.color)
   )
     return previous;
-  if (previous && material.map) textures.delete(material.map.image);
+  if (previous && material.map && previous.version !== material.map.version)
+    textures.delete(material.map.image);
   const color = material.color.getHex();
   const map = material.map?.image;
   const paint = {
     map: material.map,
     version: material.map?.version,
+    // The eyes, uniforms and pack wrappers change without swapping maps.
+    tint: material.color.clone(),
     r: color >> 16,
     g: (color >> 8) & 255,
     b: color & 255,
@@ -99,7 +103,17 @@ export function createSoftwareRenderer(canvas) {
     model = new Matrix4(),
     mvp = new Matrix4();
   const normal = new Matrix3();
+  const frustum = new Frustum(),
+    bounds = new Sphere();
+  const cachedCamera = new Matrix4();
+  let scenery,
+    cacheKey,
+    valid = false,
+    staticColor,
+    staticDepth;
   const light = new Vector3();
+  const flame = new Vector3(-1.78, 0.48, -0.35);
+  let lampLight;
   const transparent = [],
     glow = [];
   const clipped = new Float32Array(20);
@@ -218,6 +232,8 @@ export function createSoftwareRenderer(canvas) {
   function draw(object) {
     const { material, matrixWorld } = object;
     if (!material || (!object.count && object.isInstancedMesh)) return;
+    const geometry = object.geometry;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     paint = paintData(material);
     const {
       vertices,
@@ -243,6 +259,8 @@ export function createSoftwareRenderer(canvas) {
         object.getMatrixAt(instance, model);
         world = model.premultiply(matrixWorld);
       }
+      bounds.copy(geometry.boundingSphere).applyMatrix4(world);
+      if (!frustum.intersectsSphere(bounds)) continue;
       const m = mvp.multiplyMatrices(vp, world).elements;
       // Reject objects entirely outside a single plane of the view frustum.
       let common = 31;
@@ -285,7 +303,10 @@ export function createSoftwareRenderer(canvas) {
       const p = world.elements;
       const lamp =
         0.42 /
-        (1 + (p[12] + 1.78) ** 2 + (p[13] - 0.48) ** 2 + (p[14] + 0.35) ** 2);
+        (1 +
+          (p[12] - flame.x) ** 2 +
+          (p[13] - flame.y) ** 2 +
+          (p[14] - flame.z) ** 2);
       for (let i = 0; i < size; i += 3) {
         const a = 5 * (index ? index[i] : i),
           bIdx = 5 * (index ? index[i + 1] : i + 1),
@@ -350,6 +371,13 @@ export function createSoftwareRenderer(canvas) {
   }
 
   return {
+    // Keep the colour AND depth of the opaque scenery while the player
+    // stands still. Workers, hands, coins, shadows and light stay live.
+    cacheScenery(root, version) {
+      if (scenery !== root || cacheKey !== version) valid = false;
+      scenery = root;
+      cacheKey = version;
+    },
     setPixelRatio(value) {
       ratio = value;
     },
@@ -364,21 +392,46 @@ export function createSoftwareRenderer(canvas) {
       frame = context.createImageData(w, h);
       color = frame.data;
       depth = new Float32Array(w * h);
+      valid = false;
+      staticDepth = staticColor = null;
     },
     render(scene, camera) {
       scene.updateMatrixWorld();
+      if (lampLight === undefined)
+        lampLight = scene.getObjectByProperty("isPointLight", true) || null;
+      if (lampLight) flame.setFromMatrixPosition(lampLight.matrixWorld);
       vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      depth.fill(0);
-      const bg = scene.background.getHex();
-      new Uint32Array(color.buffer).fill(
-        0xff000000 | ((bg & 0xff) << 16) | (bg & 0xff00) | (bg >> 16),
-      );
+      frustum.setFromProjectionMatrix(vp);
+      if (valid && cachedCamera.equals(vp)) {
+        color.set(staticColor);
+        depth.set(staticDepth);
+      } else {
+        depth.fill(0);
+        const bg = scene.background.getHex();
+        new Uint32Array(color.buffer).fill(
+          0xff000000 | ((bg & 0xff) << 16) | (bg & 0xff00) | (bg >> 16),
+        );
+        if (scenery) {
+          scenery.traverseVisible((object) => {
+            if (object.isMesh && !object.material.transparent) {
+              object.userData.scenery = true;
+              draw(object);
+            }
+          });
+          staticColor ??= new Uint8ClampedArray(color.length);
+          staticDepth ??= new Float32Array(depth.length);
+          staticColor.set(color);
+          staticDepth.set(depth);
+          cachedCamera.copy(vp);
+          valid = true;
+        }
+      }
       transparent.length = glow.length = 0;
       scene.traverseVisible((object) => {
         if (object.isSprite) glow.push(object);
         else if (object.isMesh) {
           if (object.material.transparent) transparent.push(object);
-          else draw(object);
+          else if (!object.userData.scenery) draw(object);
         }
       });
       for (const o of transparent) draw(o);

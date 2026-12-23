@@ -494,6 +494,7 @@ function updateDayClock(elapsedMs) {
   if (!active || blockingModalIsOpen() || phoneVisible()) return;
   const before = Math.ceil(G.dayRemainingMs / 1000);
   G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
+  tickPennyCrew(elapsedMs);
   const seconds = Math.ceil(G.dayRemainingMs / 1000);
   if (before !== seconds) {
     paintDayClock();

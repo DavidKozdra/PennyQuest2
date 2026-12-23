@@ -360,15 +360,12 @@ describe("the open screen is never left showing an empty roll", () => {
         id: 1,
         name: "Penny Monkey 1",
         enabled: true,
-        packKey: "standard",
-        budget: 0,
         energy: 60,
         earned: 0,
         opened: 0,
         packsOpened: 0,
         xp: 0,
         specialization: "",
-        preset: "safe",
       },
     ];
     core.gsm.setState("crew");
@@ -376,11 +373,18 @@ describe("the open screen is never left showing an empty roll", () => {
     expect(
       document.querySelector(".crew-worker-sprite canvas").dataset.icon,
     ).toBe("monkey-roll");
-    const preset = document.querySelector("[data-worker-preset]");
     const specialty = document.querySelector("[data-worker-spec]");
-    expect(preset.classList).toContain("pixel-select");
-    expect(preset.labels[0].textContent).toContain("ASSIGNMENT");
+    expect(specialty.classList).toContain("pixel-select");
     expect(specialty.labels[0].textContent).toContain("SPECIALIZATION");
+    // Hiring is the whole job: no budgets, pack pickers, presets, or drinks.
+    for (const selector of [
+      "[data-worker-fund]",
+      "[data-worker-reclaim]",
+      "[data-worker-drink]",
+      "[data-worker-preset]",
+      "[data-worker-pack-menu]",
+    ])
+      expect(document.querySelector(selector)).toBeNull();
 
     let toggle = document.querySelector("[data-worker-toggle]");
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
@@ -770,15 +774,12 @@ describe("the open screen is never left showing an empty roll", () => {
         id: 1,
         name: "Rest Test",
         enabled: true,
-        packKey: "standard",
-        budget: 0,
         energy: 0,
         earned: 0,
         opened: 0,
         packsOpened: 0,
         xp: 0,
         specialization: "",
-        preset: "safe",
       },
     ];
     core.gsm.setState("crew");
@@ -1155,7 +1156,9 @@ describe("the open screen is never left showing an empty roll", () => {
       "tab-notifier",
     );
 
-    core.G.pennyWorkers = [{ enabled: true, packKey: "standard", budget: 0 }];
+    // An enabled monkey with an empty pack pool has nothing to crack.
+    core.G.pennyWorkers = [{ enabled: true, energy: 60 }];
+    for (const key of Object.keys(core.G.packs)) core.G.packs[key] = 0;
     core.gsm.setState("collection");
     expect(document.querySelector('[data-tab="crew"]').classList).toContain(
       "tab-notifier",

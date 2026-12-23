@@ -1,121 +1,192 @@
 import * as T from "three";
 import { box, cylinder, glow, group, mesh, shade, texture, tau } from "./art";
 
-// Unlit mountain silhouettes recede from near-black spruce to the sun.
+// A continuous dusk sky for the full turn around the trading post.
 export function forest(scene, random) {
-  const sky = texture(8, 512, (c, w, h) => {
+  const sky = texture(8, 1024, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h);
-    for (const [offset, color] of [
-      [0, "#160e32"],
-      [0.13, "#502041"],
-      [0.35, "#892c45"],
-      [0.51, "#f05935"],
-      [0.66, "#ffb44d"],
-      [1, "#fa8361"],
+    for (const [t, color] of [
+      [0, "#130f2f"],
+      [0.215, "#312047"],
+      [0.348, "#873653"],
+      [0.412, "#ed5d39"],
+      [0.473, "#ffae53"],
+      [0.5, "#ffbc62"],
+      [0.63, "#72283b"],
+      [1, "#260f28"],
     ])
-      g.addColorStop(offset, color);
+      g.addColorStop(t, color);
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
   });
-  mesh(
+  const dome = mesh(
     scene,
-    new T.PlaneGeometry(340, 90),
-    new T.MeshBasicMaterial({ map: sky }),
-    0,
-    18,
-    -68,
+    new T.SphereGeometry(91, 32, 30),
+    new T.MeshBasicMaterial({ map: sky, side: T.DoubleSide }),
   );
+  dome.renderOrder = 10;
   const sun = group(scene, -16, 5.4, -36);
   mesh(
     sun,
-    new T.CircleGeometry(3.25, 64),
+    new T.CircleGeometry(3.25, 56),
     new T.MeshBasicMaterial({ color: "#ffec9c" }),
   );
   glow(sun, 0, 0, 0.2, 19, "#ff9b3a");
-  const haze = new T.MeshBasicMaterial({
-    color: "#ffd094",
-    transparent: true,
-    opacity: 0.15,
-  });
-  for (let i = 0; i < 32; i++) {
-    box(
-      scene,
+  const temp = new T.Object3D();
+  function place(instances, index, x, y, z, w, h, d, yaw) {
+    temp.position.set(x, y, z);
+    temp.rotation.set(0, yaw, 0);
+    temp.scale.set(w, h, d);
+    temp.updateMatrix();
+    instances.setMatrixAt(index, temp.matrix);
+  }
+  const haze = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshBasicMaterial({
+      color: "#ffd094",
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    }),
+    78,
+  );
+  for (let i = 0; i < haze.count; i++) {
+    const a = tau * random();
+    place(
       haze,
-      random() * 10 + 2,
-      0.02 + random() * 0.27,
-      0.01,
-      (random() - 0.5) * 90,
-      random() * 12,
-      -30,
+      i,
+      Math.sin(a) * 41,
+      random() * 15,
+      Math.cos(a) * 41,
+      random() * 9 + 3,
+      random() * 0.29 + 0.035,
+      0.04,
+      a,
     );
   }
-  for (let i = 0; i < 38; i++) {
-    const h = random() * 6 + 4;
-    cylinder(
-      scene,
-      new T.MeshBasicMaterial({ color: i % 2 ? "#963644" : "#b84343" }),
-      0,
-      5 + random() * 6,
-      h,
-      (random() - 0.5) * 90,
-      h / 2 - 4,
-      -22 - random() * 5,
-      5,
-    );
-  }
-  // Batch the forest into a single draw per depth layer.
-  for (const [depth, color, height] of [
-    [18, "#8d3442", 5],
-    [12, "#53223a", 4],
-    [8, "#27162e", 3.7],
-    [5, "#161327", 3.45],
+  scene.add(haze);
+  // Overlapping layers get cooler and darker toward the platform.
+  for (const [distance, color, scale] of [
+    [46, "#c24949", 0.24],
+    [31, "#8b354b", 0.19],
   ]) {
-    const count = depth > 8 ? 94 : 36;
-    const trees = new T.InstancedMesh(
-      new T.ConeGeometry(1, 1, 6),
+    const peaks = new T.InstancedMesh(
+      new T.ConeGeometry(1, 1, 5),
       new T.MeshBasicMaterial({ color }),
-      count * 4,
+      55,
     );
-    const tree = new T.Object3D();
+    for (let i = 0; i < 55; i++) {
+      const a = (i * tau) / 55;
+      const h = distance * scale * (0.57 + random() * 0.58);
+      place(
+        peaks,
+        i,
+        distance * Math.sin(a),
+        h / 2 - 3.55,
+        distance * Math.cos(a),
+        h * 0.88,
+        h,
+        h * 0.57,
+        random(),
+      );
+    }
+    peaks.renderOrder = distance > 40 ? 8 : 7;
+    scene.add(peaks);
+  }
+  for (const [radius, color, height, count] of [
+    [24, "#652540", 7, 222],
+    [17, "#3c1c37", 5.6, 160],
+    [12.9, "#231831", 5.2, 117],
+  ]) {
+    const trees = new T.InstancedMesh(
+      new T.ConeGeometry(1, 1, 5),
+      new T.MeshBasicMaterial({ color }),
+      count * 3,
+    );
     for (let i = 0; i < count; i++) {
-      const x = (i / count - 0.5) * depth * 4;
-      const z = -depth - random() * 3;
+      const a = ((i + random() * 0.8) * tau) / count,
+        d = radius + random() * 2;
       const h =
-        height *
-        (0.5 + 0.6 * random()) *
-        (depth < 8 && Math.abs(x) > 5 ? 1.48 : 1);
-      for (let level = 0; level < 4; level++) {
-        const w = h * (0.068 + level * 0.036);
-        tree.scale.set(w, h * 0.32, w);
-        tree.position.set(x, h * (0.79 - level * 0.178) - 2.15, z);
-        tree.rotation.y = random();
-        tree.updateMatrix();
-        trees.setMatrixAt(i * 4 + level, tree.matrix);
+        height * (0.64 + random() * 0.6) * (Math.cos(a) < -0.72 ? 0.78 : 1);
+      for (let j = 0; j < 3; j++) {
+        const w = h * (0.097 + 0.049 * j);
+        place(
+          trees,
+          i * 3 + j,
+          d * Math.sin(a),
+          h * (0.81 - j * 0.205) - 2.76,
+          d * Math.cos(a),
+          w,
+          h * 0.437,
+          w,
+          a,
+        );
       }
     }
+    trees.renderOrder = radius / 5;
     scene.add(trees);
   }
-  box(scene, "#251421", 80, 0.2, 80, 0, -1, 0);
+  // Nearby trunks give the player parallax landmarks when walking.
+  const treeGroup = group(scene);
+  const trunks = new T.InstancedMesh(
+    new T.CylinderGeometry(0.126, 0.21, 1, 6),
+    new T.MeshLambertMaterial({ color: "#3c2330", flatShading: true }),
+    36,
+  );
+  const firs = new T.InstancedMesh(
+    new T.ConeGeometry(1, 1, 7),
+    new T.MeshLambertMaterial({ flatShading: true }),
+    trunks.count * 4,
+  );
+  const greens = ["#17353d", "#213541", "#22283b", "#31213b"];
+  for (let i = 0; i < trunks.count; i++) {
+    const a = ((i + random() * 0.63) * tau) / trunks.count;
+    const x = Math.sin(a),
+      z = Math.cos(a);
+    const d = Math.min(8.7 / Math.abs(x), 9.35 / Math.abs(z)) + random() * 1.3;
+    const h =
+      (z < -0.67 && Math.abs(x) < 0.74 ? 3.8 : 5.8) * (0.66 + random() * 0.72);
+    place(trunks, i, d * x, h * 0.296 - 1.6, d * z + 1.21, 1, h * 0.65, 1, 0);
+    for (let j = 0; j < 4; j++) {
+      const r = h * (0.081 + j * 0.031);
+      place(
+        firs,
+        i * 4 + j,
+        d * x,
+        h * (0.82 - j * 0.155) - 1.47,
+        d * z + 1.21,
+        r,
+        h * 0.338,
+        r,
+        a + 0.26 * j,
+      );
+      firs.setColorAt(i * 4 + j, new T.Color(greens[j]));
+    }
+  }
+  trunks.renderOrder = firs.renderOrder = 2;
+  treeGroup.add(trunks, firs);
+  box(scene, "#251421", 91, 0.2, 91, 0, -1.65, 0);
   const sparks = new T.BufferGeometry();
   const dots = [];
-  for (let i = 0; i < 170; i++)
-    dots.push(14 * random() - 7, 5 * random() - 1, -6 * random());
+  for (let i = 0; i < 370; i++)
+    dots.push(23 * random() - 11.5, random() * 5 - 1, 20 * random() - 10);
   sparks.setAttribute("position", new T.Float32BufferAttribute(dots, 3));
   const fireflies = new T.Points(
     sparks,
     new T.PointsMaterial({
       color: "#ffcc74",
-      size: 0.017,
+      size: 0.016,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.77,
     }),
   );
   scene.add(fireflies);
-  return (time, portrait) => {
+  return (time, portrait, position) => {
+    dome.position.copy(position);
     sun.position.x = portrait ? -9 : -16;
     fireflies.position.set(
-      0.1 * Math.sin(time),
-      0.2 * Math.sin(time * 0.72),
+      0.16 * Math.sin(time),
+      0.22 * Math.sin(time * 0.72),
       0,
     );
   };
@@ -238,7 +309,9 @@ export function desk(scene, random) {
   const flame = new T.PointLight("#ff9631", 2, 3);
   flame.position.set(0, 0.48, 0.3);
   lamp.add(flame);
-  return (time) => {
+  return (time, moveAside) => {
+    if (moveAside) lamp.position.set(-2.955, 0, 0.095);
+    else lamp.position.set(-1.78, 0, -0.65);
     flame.intensity =
       2.4 + Math.cos(time * 8) * 0.19 + Math.sin(time * 5) * 0.2;
     halo.material.opacity = 0.77 + Math.sin(time * 4) * 0.08;

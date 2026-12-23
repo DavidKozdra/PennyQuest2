@@ -202,11 +202,47 @@ function plate(size, back, double, chip, closeAM) {
   return canvas;
 }
 
+// Positions in the same die coordinates as the artwork, plus the loupe's
+// magnification. A misstrike moves the lettering but not later surface damage.
+const driftX = 97,
+  driftY = 12;
+function pawCenter(coin) {
+  return coin.marks.includes("Mystery Goo") ? [49, -61] : [74, -34];
+}
+
+export function markDetail(coin, mark) {
+  const shifted = coin.marks.includes("Off-Center 25%");
+  const x = shifted ? driftX : 0,
+    y = shifted ? driftY : 0;
+  switch (mark) {
+    case "Double Die Obverse":
+      return [x - 45, y - 152, 2.2];
+    case "BIE Error":
+      return [x - 25, y - 169, 3.4];
+    case "Repunched Mint Mark":
+      return [x - 7, y + 152, 3.2];
+    case "Off-Center 25%":
+      return [-119, 0, 1.85];
+    case "Zinc Bubbles":
+      return [-40, -38, 2.15];
+    case "Mystery Goo":
+      return [80, 32, 2.2];
+    case "Raymond Mark": {
+      const [px, py] = pawCenter(coin);
+      return [px, py - 19, 2.5];
+    }
+    case "Smudge Mark":
+      return [-85, 40, 1.83];
+    default:
+      return [0, 0, 1];
+  }
+}
+
 function strike(ctx, coin, size, back) {
   if (coin.marks.includes("Off-Center 25%")) {
     // Two equal circles separated by about .395 radii leave a quarter of
     // the blank bare. Mirror X on the back so both dies miss the same edge.
-    ctx.translate(back ? -97 : 97, 12);
+    ctx.translate(back ? -driftX : driftX, driftY);
   }
   const double =
     !back &&
@@ -255,10 +291,10 @@ function blisters(ctx, rng) {
   }
 }
 
-function paw(ctx, hasGoo) {
+function paw(ctx, coin) {
   // A recessed paw counterstamp with displaced metal around its lip.
   ctx.save();
-  ctx.translate(hasGoo ? 49 : 74, hasGoo ? -61 : -34);
+  ctx.translate(...pawCenter(coin));
   ctx.rotate(0.38);
   for (const lip of [4, 0]) {
     ctx.fillStyle = lip ? "#ff0000" : "#170078";
@@ -382,7 +418,7 @@ export function drawDie(ctx, coin, size, back) {
   ctx.arc(0, 0, 245, 0, tau);
   ctx.clip();
   if (!back && has("Zinc Bubbles")) blisters(ctx, randomFor(coin.id + "z"));
-  if (!back && has("Raymond Mark")) paw(ctx, has("Mystery Goo"));
+  if (!back && has("Raymond Mark")) paw(ctx, coin);
   wear(ctx, coin.grade, random);
   if (!back && has("Smudge Mark")) smudge(ctx, randomFor(coin.id + "s"));
   if (!back && has("Mystery Goo")) residue(ctx, randomFor(coin.id + "g"));

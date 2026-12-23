@@ -219,20 +219,19 @@ describe("pack mastery breakthroughs", () => {
 
     core.G.crewUnlocked = true;
     core.G.week = 3;
+    for (const key of Object.keys(core.G.packs)) core.G.packs[key] = 0;
+    core.G.packs.mold = 1;
     core.G.pennyWorkers = [
       {
         id: 1,
         name: "Test Monkey",
         enabled: true,
-        packKey: "mold",
-        budget: core.workerPackCost("mold"),
         energy: core.packEnergyCost("mold"),
         earned: 0,
         opened: 0,
         packsOpened: 0,
         xp: 0,
         specialization: "",
-        preset: "safe",
       },
     ];
     core.G.packMastery.mold = core.PACK_MASTERY_THRESHOLDS[0] - 1;
@@ -367,78 +366,29 @@ describe("BOX weekly duplication", () => {
   });
 });
 
-describe("MONKEY LUCK worker pack discount", () => {
-  test("preset value bonuses are part of the live worker payout upgrades", () => {
-    const safe = {
-      packKey: "standard",
-      preset: "safe",
-      specialization: "",
-      xp: 0,
-    };
-    const profit = { ...safe, preset: "profit" };
-
-    expect(core.effectiveWorkerUpgrades(safe).workerValue).toBe(0);
-    expect(core.effectiveWorkerUpgrades(profit).workerValue).toBeCloseTo(0.05);
-    expect(
-      core.effectiveWorkerUpgrades({ ...safe, preset: "keyHunt" }).workerValue,
-    ).toBeCloseTo(0.12);
-
-    // Keep the estimate aligned with the collector: the preset multiplier is
-    // supplied by effectiveWorkerUpgrades, not layered on a second time.
-    const profile = core.PACKS.standard;
-    const reference = core.packEconomyReport("standard", {
-      week: core.G.week,
-      goal: core.weeklyRent(),
-    }).cost;
-    const expected = Math.round(reference * profile.expectedReturnRatio * 1.05);
-    expect(core.projectedWorkerEconomy(profit).expectedPayout).toBe(expected);
+describe("MONKEY LUCK worker energy discount", () => {
+  test("reduces each monkey's energy per pack by 15% per stack", () => {
+    const base = core.packEnergyCost("standard");
+    expect(core.workerPackEnergy("standard")).toBe(base);
+    for (const stacks of [1, 2, 7]) {
+      core.G.industryUpgrades.monkeyLuck = stacks;
+      expect(core.workerPackEnergy("standard")).toBe(
+        Math.max(1, Math.round(base * (1 - Math.min(0.9, stacks * 0.15)))),
+      );
+    }
   });
 
-  test("improves the worker projection instead of shrinking its expected payout", () => {
-    const worker = {
-      packKey: "standard",
-      preset: "safe",
-      specialization: "",
-      xp: 0,
-    };
-    const baseline = core.projectedWorkerEconomy(worker);
-
-    core.G.industryUpgrades.monkeyLuck = 1;
-    const boosted = core.projectedWorkerEconomy(worker);
-
-    expect(boosted.dailyCost).toBeLessThan(baseline.dailyCost);
-    expect(boosted.expectedPayout).toBeGreaterThan(baseline.expectedPayout);
-    expect(boosted.netPerPack).toBeGreaterThan(baseline.netPerPack);
-  });
-
-  test("reduces each monkey's assigned pack cost by 15% per stack", () => {
-    const wholesale = Math.round(core.packCost("standard") * 0.75);
-    expect(core.workerPackCost("standard")).toBe(wholesale);
-    core.G.industryUpgrades.monkeyLuck = 1;
-    expect(core.workerPackCost("standard")).toBe(
-      Math.round(core.packCost("standard") * 0.75 * 0.85),
-    );
-    core.G.industryUpgrades.monkeyLuck = 2;
-    expect(core.workerPackCost("standard")).toBe(
-      Math.round(core.packCost("standard") * 0.75 * 0.7),
-    );
-    core.G.industryUpgrades.monkeyLuck = 7;
-    expect(core.workerPackCost("standard")).toBe(
-      Math.round(core.packCost("standard") * 0.75 * 0.1),
-    );
-  });
-
-  test("worker processing and its budget use the discounted cost", () => {
+  test("worker processing spends the discounted energy", () => {
     core.G.crewUnlocked = true;
     core.G.industryUpgrades.monkeyLuck = 1;
-    const cost = core.workerPackCost("standard");
+    for (const key of Object.keys(core.G.packs)) core.G.packs[key] = 0;
+    core.G.packs.standard = 1;
+    const energy = core.workerPackEnergy("standard");
     core.G.pennyWorkers = [
       {
         id: 1,
         name: "Test Monkey",
         enabled: true,
-        packKey: "standard",
-        budget: cost,
         energy: 15,
         earned: 0,
         opened: 0,
@@ -451,33 +401,114 @@ describe("MONKEY LUCK worker pack discount", () => {
     const report = core.processPennyCrew();
 
     expect(report.packs).toBe(1);
-    expect(core.G.pennyWorkers[0].budget).toBe(0);
-    expect(core.G.pennyWorkers[0].energy).toBe(0);
+    expect(core.G.packs.standard).toBe(0);
+    expect(core.G.pennyWorkers[0].energy).toBe(15 - energy);
   });
 });
 
 describe("crew pack-opening carry-over", () => {
   function readyWorker(packKey = "standard") {
-    const cost = core.workerPackCost(packKey);
     core.G.crewUnlocked = true;
     core.G.week = Math.max(3, core.G.week);
+    for (const key of Object.keys(core.G.packs)) core.G.packs[key] = 0;
+    core.G.packs[packKey] = 1;
     core.G.pennyWorkers = [
       {
         id: 1,
         name: "Test Monkey",
         enabled: true,
-        packKey,
-        budget: cost,
         energy: core.packEnergyCost(packKey),
         earned: 0,
         opened: 0,
         packsOpened: 0,
         xp: 0,
         specialization: "",
-        preset: "safe",
       },
     ];
   }
+
+  test("monkeys crack any pack from the pool and never buy one", () => {
+    readyWorker("premium");
+    const cashBefore = core.G.cash;
+
+    const report = core.processPennyCrew();
+
+    expect(report.packs).toBe(1);
+    expect(core.G.packs.premium).toBe(0);
+    expect(core.G.pennyWorkers[0].lastPack).toBe("premium");
+    // Earnings land in the wallet; nothing was spent to get the pack.
+    expect(core.G.cash).toBe(cashBefore + report.earned);
+  });
+
+  test("an empty pool means a quiet shift with no cash spent", () => {
+    readyWorker("standard");
+    core.G.packs.standard = 0;
+    const cashBefore = core.G.cash;
+
+    expect(core.processPennyCrew()).toBeNull();
+    expect(core.G.cash).toBe(cashBefore);
+    expect(core.G.pennyWorkers[0].packsOpened).toBe(0);
+  });
+
+  test("a tired monkey skips packs it lacks the energy for", () => {
+    readyWorker("bankbox");
+    core.G.packs.red = 1;
+    core.G.pennyWorkers[0].energy = core.workerPackEnergy("red");
+
+    const report = core.processPennyCrew();
+
+    expect(report.packs).toBe(1);
+    expect(core.G.packs.bankbox).toBe(1);
+    expect(core.G.packs.red).toBe(0);
+  });
+
+  test("DOCTOR GENIUS shares energy so a tired monkey can still work", () => {
+    readyWorker("standard");
+    core.G.packs.standard = 2;
+    core.G.industryUpgrades.doctorGenius = 1;
+    const need = core.workerPackEnergy("standard");
+    core.G.pennyWorkers[0].energy = need * 2;
+    core.G.pennyWorkers.push({
+      ...core.G.pennyWorkers[0],
+      id: 2,
+      name: "Tired Monkey",
+      energy: 0,
+    });
+
+    const report = core.processPennyCrew();
+
+    // Without sharing the rested monkey would crack both packs alone.
+    expect(report.packs).toBe(2);
+    expect(core.G.packs.standard).toBe(0);
+    expect(core.G.pennyWorkers.map((w) => w.packsOpened)).toEqual([1, 1]);
+  });
+
+  test("a rested monkey keeps cracking pool packs until it is tired", () => {
+    readyWorker("standard");
+    core.G.packs.standard = 10;
+    const need = core.workerPackEnergy("standard");
+    core.G.pennyWorkers[0].energy = core.workerMaxEnergy();
+    const expected = Math.floor(core.workerMaxEnergy() / need);
+
+    const report = core.processPennyCrew();
+
+    expect(expected).toBeGreaterThan(1);
+    expect(report.packs).toBe(expected);
+    expect(core.G.packs.standard).toBe(10 - expected);
+    expect(core.G.pennyWorkers[0].energy).toBeLessThan(need);
+  });
+
+  test("a monkey stops when the pool runs dry, even with energy left", () => {
+    readyWorker("standard");
+    core.G.packs.standard = 2;
+    core.G.pennyWorkers[0].energy = core.workerMaxEnergy();
+
+    const report = core.processPennyCrew();
+
+    expect(report.packs).toBe(2);
+    expect(core.G.packs.standard).toBe(0);
+    expect(core.G.pennyWorkers[0].energy).toBeGreaterThan(0);
+  });
 
   test("crew opens advance the assigned pack's mastery and weekly pack totals", () => {
     readyWorker("mold");
@@ -506,5 +537,54 @@ describe("crew pack-opening carry-over", () => {
     expect(
       core.G.collection.every((penny) => core.pennyMarkCount(penny) > 0),
     ).toBe(true);
+  });
+});
+
+describe("live crew tick", () => {
+  function readyCrew(names, packs = 3) {
+    core.G.crewUnlocked = true;
+    core.G.week = Math.max(3, core.G.week);
+    for (const key of Object.keys(core.G.packs)) core.G.packs[key] = 0;
+    core.G.packs.standard = packs;
+    core.G.pennyWorkers = names.map((name, index) => ({
+      id: index + 1,
+      name,
+      enabled: true,
+      energy: core.packEnergyCost("standard") * 5,
+      earned: 0,
+      opened: 0,
+      packsOpened: 0,
+      xp: 0,
+      specialization: "",
+    }));
+  }
+
+  test("a worker cracks one pool pack once 10-15 seconds pass", () => {
+    readyCrew(["Alpha"]);
+    expect(core.tickPennyCrew(core.CREW_TICK_MIN_MS - 1)).toBeNull();
+    expect(core.G.packs.standard).toBe(3);
+    const result = core.tickPennyCrew(core.CREW_TICK_MAX_MS);
+    expect(result.report.packs).toBe(1);
+    expect(core.G.packs.standard).toBe(2);
+    expect(core.G.pennyWorkers[0].packsOpened).toBe(1);
+    // The next pack waits for a fresh 10-15s window.
+    expect(core.tickPennyCrew(core.CREW_TICK_MIN_MS - 1)).toBeNull();
+    expect(core.G.packs.standard).toBe(2);
+  });
+
+  test("workers take turns across ticks", () => {
+    readyCrew(["Alpha", "Beta"]);
+    const first = core.tickPennyCrew(core.CREW_TICK_MAX_MS);
+    const second = core.tickPennyCrew(core.CREW_TICK_MAX_MS);
+    expect(first.workerId).not.toBe(second.workerId);
+  });
+
+  test("an empty pool or paused crew opens nothing", () => {
+    readyCrew(["Alpha"], 0);
+    expect(core.tickPennyCrew(core.CREW_TICK_MAX_MS)).toBeNull();
+    readyCrew(["Alpha"]);
+    core.G.pennyWorkers[0].enabled = false;
+    expect(core.tickPennyCrew(core.CREW_TICK_MAX_MS)).toBeNull();
+    expect(core.G.packs.standard).toBe(3);
   });
 });

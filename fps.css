@@ -857,6 +857,31 @@ dialog.penny-view::backdrop {
 #pd-marks b {
   color: #9ff6be;
 }
+#pd-marks button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: 8px;
+  border-color: #835946;
+  background: #382539;
+  box-shadow: none;
+  padding-inline: 10px;
+  min-height: 38px;
+}
+#pd-marks button svg {
+  flex-shrink: 0;
+}
+#pd-marks button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  border-color: var(--hud-gold);
+  background: #5b3836;
+}
+#pd-marks [aria-pressed="true"] .lens-plus {
+  display: none;
+}
 #pd-facts {
   color: #c9b3c1;
 }
@@ -905,13 +930,29 @@ dialog.penny-view::backdrop {
   }
   #pd-marks {
     font-size: 20px;
-    padding: 10px;
+    padding: 7px;
+  }
+  #pd-marks button {
+    min-height: 34px;
+    padding: 3px 6px;
   }
   #pd-marks > div {
     font-size: 8px;
   }
   .penny-browse {
     padding-top: 6px;
+  }
+}
+
+@media (max-height: 510px) {
+  .penny-case {
+    padding-block: 8px;
+  }
+  .penny-report {
+    max-height: calc(100dvh - 108px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 3px;
   }
 }
 
@@ -2625,4 +2666,338 @@ html:has(.with-phone[data-phone]) {
 .field:not(.immersive) .counter-actions,
 .field:not(.immersive) .penny-open-actions {
   padding-right: max(env(safe-area-inset-right), 54px);
+}
+
+/* The seat prompt is projected onto the back of Raymond's chair. Keep the
+   same action at the edge of the HUD when the chair is out of view. */
+#field-controls[hidden],
+.immersive.field[data-posture]:not([data-posture="seated"]) .app #screens,
+.immersive:not([data-posture="walking"]) #walk-tip,
+#walk-pad,
+#field-controls.touch #chair-control kbd {
+  display: none;
+}
+.immersive.field #table-view.aiming {
+  cursor: pointer;
+}
+#field-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  user-select: none;
+}
+#chair-control {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  position: absolute;
+  right: calc(
+    max(var(--hud-space), env(safe-area-inset-right)) + clamp(76px, 6vw, 98px)
+  );
+  bottom: calc(var(--hud-floor) + 8px);
+  padding: 7px 12px;
+  min-height: 45px;
+  min-width: 0;
+  background: #231724df;
+  color: var(--hud-ivory);
+  border: 1px solid #ffdc92b3;
+  border-radius: 10px;
+  font:
+    23px/1 "VT323",
+    monospace;
+  text-shadow: none;
+  box-shadow: 0 3px 0 #190e1b9e;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+#chair-control kbd {
+  padding: 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font: 10px var(--hud-font);
+}
+#chair-control.at-chair {
+  right: auto;
+  bottom: auto;
+  translate: -50% -50%;
+  background: #ffdc87;
+  color: #2c1623;
+  border: 2px solid #361829;
+  box-shadow:
+    0 3px 0 #4f231c,
+    0 3px 12px #15051999;
+}
+#chair-control:hover,
+#chair-control:focus-visible {
+  background: var(--hud-ivory);
+  color: var(--hud-ink);
+}
+#walk-tip {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  bottom: calc(var(--hud-floor) + 20px);
+  width: max-content;
+  max-width: 50%;
+  text-align: center;
+  color: var(--hud-ivory);
+  font:
+    clamp(19px, 1.7vw, 28px) / 1.05 "VT323",
+    monospace;
+  text-shadow: var(--hud-outline);
+}
+[data-posture="walking"] .touch #walk-pad {
+  position: absolute;
+  width: clamp(90px, min(25vw, 26vh), 130px);
+  aspect-ratio: 1;
+  bottom: var(--hud-floor);
+  left: max(env(safe-area-inset-left), var(--hud-space));
+  display: grid;
+  place-items: center;
+  border-radius: 100%;
+  border: 2px solid #ffe5b88c;
+  background: #23152888;
+  pointer-events: auto;
+  touch-action: none;
+}
+#walk-pad div {
+  width: 39%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ffe6bccc;
+  box-shadow: 0 3px 0 #452a27a6;
+}
+@media (max-width: 900px), (max-height: 480px) {
+  #chair-control:not(.at-chair) {
+    right: max(var(--hud-space), env(safe-area-inset-right));
+    bottom: auto;
+    top: max(calc(env(safe-area-inset-top) + 86px), 15vh);
+  }
+  #chair-control {
+    font-size: 19px;
+    padding: 6px 9px;
+    gap: 5px;
+  }
+  #walk-tip {
+    max-width: 41%;
+    left: 54%;
+    font-size: 18px;
+    bottom: calc(var(--hud-floor) + 9px);
+  }
+}
+
+#phone #screens .view-item {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 39px;
+  font:
+    20px/1 "VT323",
+    monospace;
+  padding: 6px 12px;
+  margin-top: 8px;
+  border: 1px solid #b28051;
+  border-radius: 8px;
+  color: var(--hud-gold);
+  background: #35273c;
+}
+#phone #screens .view-item:is(:hover, :focus-visible) {
+  border-color: var(--hud-gold);
+  color: var(--hud-ivory);
+}
+.penny-view[data-model="dollar"] #pd-model,
+.penny-view[data-model="dollar"] #pd-model canvas {
+  border-radius: 14px;
+}
+.penny-view #pd-facts .item-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* World interactions stay on the deck, below the phone and modal layer. */
+#field-controls [hidden],
+[data-posture="machine"] .app::before,
+[data-posture="approaching"] .app::before {
+  display: none !important;
+}
+#field-controls :is(#machine-go, #machine-exit, #machine-roll) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 44px;
+  min-height: 45px;
+  padding: 6px 13px;
+  color: var(--hud-ivory);
+  background: #231724e8;
+  border: 1px solid #ffdc92b3;
+  border-radius: 10px;
+  box-shadow: 0 3px 0 #190e1b9e;
+  font:
+    21px/1 "VT323",
+    monospace;
+  text-shadow: none;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+#field-controls
+  :is(#machine-go, #machine-exit, #machine-roll):is(:hover, :focus-visible) {
+  border-color: #fff;
+  color: white;
+  background: #442b3c;
+}
+#machine-go,
+#machine-exit {
+  position: absolute;
+  left: max(var(--hud-space), env(safe-area-inset-left));
+  bottom: calc(var(--hud-floor) + 8px);
+}
+#machine-go kbd,
+#machine-roll kbd,
+#machine-exit kbd {
+  padding: 5px;
+  font: 10px var(--hud-font);
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+#field-controls.touch kbd {
+  display: none;
+}
+#field-controls #machine-exit {
+  justify-content: center;
+  font: bold 25px/1 sans-serif;
+}
+#machine-offer {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--hud-floor) + 7px);
+  translate: -50%;
+  display: grid;
+  justify-items: center;
+  width: min(555px, 64vw);
+  gap: 10px;
+  text-align: center;
+}
+#field-controls #machine-roll {
+  background: #fbd077;
+  color: #341729;
+  border: 2px solid #33162b;
+  font-size: 23px;
+}
+#field-controls #machine-roll:disabled {
+  background: #361c2ede;
+  color: #d4a9ad;
+  border-color: #795861;
+  opacity: 1;
+}
+#machine-status {
+  display: grid;
+  gap: 3px;
+  font:
+    20px/1.08 "VT323",
+    monospace;
+  text-shadow: var(--hud-outline);
+  color: var(--hud-ivory);
+}
+#machine-status strong {
+  color: #ffe294;
+  font-size: 24px;
+  font-weight: normal;
+}
+@media (max-width: 940px), (max-height: 500px) {
+  #machine-go span,
+  #machine-go kbd,
+  #machine-exit kbd {
+    display: none;
+  }
+  #field-controls #machine-go {
+    justify-content: center;
+    padding: 6px;
+  }
+  #field-controls #machine-roll {
+    padding: 5px 9px;
+    font-size: 20px;
+    min-height: 43px;
+  }
+  #machine-status {
+    font-size: 17px;
+  }
+  #machine-status strong {
+    font-size: 20px;
+  }
+}
+#field-controls.touch #machine-go {
+  left: auto;
+  right: max(var(--hud-space), env(safe-area-inset-right));
+  bottom: calc(var(--hud-floor) + clamp(78px, 6vw, 110px));
+}
+@media (max-width: 700px) {
+  #field-controls.touch #machine-go {
+    bottom: calc(var(--hud-floor) + 62px);
+  }
+  #machine-offer {
+    width: calc(100vw - 4px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #machine-status {
+    width: min(88vw, 440px);
+  }
+  #field-controls #machine-roll {
+    max-width: calc(100vw - 146px);
+    font-size: 18px;
+  }
+  #machine-roll kbd {
+    display: none;
+  }
+}
+@media (max-width: 700px) and (min-height: 481px) {
+  #chair-control:not(.at-chair) {
+    top: max(calc(env(safe-area-inset-top) + 109px), 15vh);
+  }
+}
+@media (max-height: 440px) {
+  #machine-offer {
+    bottom: var(--hud-floor);
+    gap: 5px;
+  }
+  #machine-status span {
+    display: none;
+  }
+}
+
+/* Leave the prize and crank visible when crew or album notices arrive. */
+@media (max-width: 800px), (max-height: 500px) {
+  .immersive:is([data-posture="machine"], [data-posture="approaching"]):not(
+      [data-phone]
+    )
+    .toast:not(:last-child) {
+    display: none;
+  }
+}
+@media (max-width: 800px) and (min-height: 501px) {
+  .immersive:is([data-posture="machine"], [data-posture="approaching"]):not(
+      [data-phone]
+    )
+    .toasts {
+    max-width: calc(100vw - 2 * var(--hud-space));
+    top: calc(104px + env(safe-area-inset-top));
+  }
+}
+@media (max-height: 500px) {
+  .immersive:is([data-posture="machine"], [data-posture="approaching"]):not(
+      [data-phone]
+    )
+    .toasts {
+    max-width: 29vw;
+    top: calc(68px + env(safe-area-inset-top));
+  }
+}
+@media (max-width: 360px) {
+  #field-controls #machine-roll {
+    font-size: 16px;
+    padding-inline: 5px;
+    max-width: calc(100vw - 132px);
+  }
 }

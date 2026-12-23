@@ -4,8 +4,8 @@
  *
  * Serves the production bundle, installs its service worker in Chromium,
  * verifies the local engine, renderer and styles are cached, disconnects the
- * browser, then opens a 3D roll and the Pack Tree from the phone. Reloads
- * offline without WebGL to check the same scene and controls on that path.
+ * browser, walks to the chair, opens a 3D roll and inspects a saved coin.
+ * Exercise the desk and machine offline with and without WebGL.
  */
 "use strict";
 
@@ -114,6 +114,14 @@ async function run() {
     const pageErrors = [];
     const failedRequests = [];
     page.on("pageerror", (error) => pageErrors.push(String(error)));
+    // WebGL program failures are reported to the console without throwing.
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        /THREE\.|WebGLProgram|Shader Error/.test(message.text())
+      )
+        pageErrors.push(message.text());
+    });
     page.on("requestfailed", (request) => failedRequests.push(request.url()));
 
     await page.goto(`${baseUrl}/?source=pwa-check`, {
@@ -174,6 +182,27 @@ async function run() {
     );
 
     const canvas = page.locator("#table-view");
+    async function sitDown(walk) {
+      const chair = page.locator(
+        'body[data-posture="walking"] #chair-control.at-chair',
+      );
+      await chair.waitFor({ state: "visible" });
+      if (await page.locator("#btn-crack").isVisible())
+        fail("pack controls visible while walking");
+      if (walk) {
+        await page.keyboard.down("d");
+        await page.waitForFunction(
+          () =>
+            parseFloat(document.querySelector("#chair-control").style.left) <
+            49,
+        );
+        await page.keyboard.up("d");
+        // Hit the wood above the prompt, exercising the actual raycast.
+        const rect = await chair.boundingBox();
+        await page.mouse.click(rect.x + rect.width / 2, rect.y - 23);
+      } else await chair.click();
+      await page.locator('body[data-posture="seated"] #btn-crack').waitFor();
+    }
     async function openRoll() {
       if (!(await canvas.isVisible()))
         fail("offline 3D table did not initialize");
@@ -188,10 +217,66 @@ async function run() {
         fail("the handset did not flag the new receipt");
       return amount;
     }
+    // Compare actual pixels without relying on a random pack to contain
+    // every mark or on a particular platform's font rasterizer.
+    await page.evaluate(() => {
+      const coin = {
+        id: "offline-check",
+        year: "1987",
+        mint: "D",
+        grade: 1,
+        copper: true,
+        red: false,
+      };
+      const face = (...marks) =>
+        window.PennyTable.pennyFace({ ...coin, marks }).toDataURL();
+      const images = new Set([face()]);
+      for (const mark of [
+        "Double Die Obverse",
+        "Off-Center 25%",
+        "Repunched Mint Mark",
+        "BIE Error",
+        "Zinc Bubbles",
+        "Mystery Goo",
+        "Raymond Mark",
+        "Smudge Mark",
+      ]) {
+        const image = face(mark);
+        if (images.has(image)) throw new Error("No distinct image for " + mark);
+        images.add(image);
+      }
+      const stacked = face("Raymond Mark", "Smudge Mark");
+      if (
+        images.has(stacked) ||
+        stacked !== face("Smudge Mark", "Raymond Mark")
+      )
+        throw new Error("Inconsistent stacked marks");
+    });
+    async function inspectSavedCoin() {
+      await page.locator('#phone [data-tab="collection"]').click();
+      await page.locator(".ccard .minted canvas").first().click();
+      const model = page.locator("#pd-model canvas");
+      if (
+        (await model.getAttribute("data-renderer")) !==
+        (await canvas.getAttribute("data-renderer"))
+      )
+        fail("unexpected renderer in the penny viewer");
+      const front = await model.screenshot();
+      await model.click();
+      if (front.equals(await model.screenshot()))
+        fail("flipping a saved penny did not reveal the reverse");
+      await page.locator("#pd-x").click();
+      await page.locator("#phone-back").click();
+    }
+    await sitDown(true);
     const receipt = await openRoll();
     await page.keyboard.press("p");
     if ((await page.locator("#phone-receipt b").textContent()) !== receipt)
       fail("the phone receipt and the table payout disagree");
+    // Make the flip immediate so we compare two settled faces.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await inspectSavedCoin();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.locator('#phone [data-tab="tree"]').click();
     await page
       .locator('#phone [data-mastery-upgrade="bigRedButton"]')
@@ -199,6 +284,44 @@ async function run() {
     await page.keyboard.press("p");
     await page.locator("#btn-phone").waitFor({ state: "visible" });
 
+    async function visitDesk() {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(baseUrl + "/index.html?demo=desk", { waitUntil: "load" });
+      const shortcut = page.locator('body[data-posture="walking"] #machine-go');
+      const crank = page.locator('body[data-posture="machine"] #machine-roll');
+      const { width, height } = page.viewportSize();
+      if (width > height) {
+        // At spawn the glass globe is to the right of the desk. A second
+        // click on the physical crank turns it, without using either HUD key.
+        await shortcut.waitFor();
+        await page.mouse.click(width / 2 + height * 0.6, height * 0.34);
+        await crank.waitFor();
+        await page.mouse.click(width / 2, height * 0.63);
+      } else {
+        await shortcut.click();
+        await crank.click();
+      }
+      await page.locator("#machine-status strong").waitFor();
+      await page.locator("#machine-exit").click();
+      await page.locator('body[data-posture="walking"] #btn-phone').click();
+      await page.locator('#phone [data-tab="items"]').click();
+      for (const kind of ["dollar", "charm"]) {
+        if (kind === "charm")
+          await page.locator('[data-items-tab="charms"]').click();
+        await page.locator("#phone .view-item").click();
+        const model = page.locator(
+          'dialog[data-model="' + kind + '"] #pd-model canvas',
+        );
+        const before = await model.screenshot();
+        await page.locator("#pd-next").click();
+        if (before.equals(await model.screenshot()))
+          fail("missing 3D " + kind + " variations");
+        await page.locator("#pd-x").click();
+      }
+    }
+    await visitDesk();
+    await page.goto(baseUrl + "/index.html");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.addInitScript(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, options) {
@@ -208,12 +331,16 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload({ waitUntil: "load", timeout: 30_000 });
     await page.locator("#menu-continue").click();
+    await sitDown(false);
     await page.locator("#btn-buy-pack").click();
     if ((await canvas.getAttribute("data-renderer")) !== "software")
       fail("offline 3D table did not fall back to software rendering");
     await openRoll();
     await page.locator("#btn-phone").click();
     await page.locator("#phone-receipt").waitFor({ state: "visible" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await inspectSavedCoin();
+    await visitDesk();
     const failedCriticalRequests = failedRequests.filter((requestUrl) =>
       requiredPaths.includes(new URL(requestUrl).pathname),
     );
@@ -227,7 +354,7 @@ async function run() {
 
     console.log(
       `check-pwa-offline: passed (${installed.entries} cached assets; ` +
-        `3D rolls, phone receipts, Pack Tree and software rendering work offline)`,
+        `walking, seating, 3D rolls, penny marks, coin flips, phone receipts, Pack Tree, Gumball Machine, desk items and software rendering work offline)`,
     );
   } finally {
     if (browser) await browser.close();

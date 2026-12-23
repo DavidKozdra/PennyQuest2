@@ -153,13 +153,7 @@ describe("game contract", () => {
     const compact = compactSource(source);
 
     expect(source).toContain("const v = (p.fixedValue || p.isRed) ? baseValue");
-    expect(compact).toContain(
-      compactSource("|| !packUnlocked(worker.packKey))"),
-    );
     expect(compact).toContain(compactSource("|| !packUnlocked(key)) return;"));
-    expect(compact).toContain(
-      compactSource("|| !packUnlocked(packKey)) return;"),
-    );
     expect(source).toContain(
       "const earnedRed = Math.max(0, Math.floor(s.earned / WEEKLY_RED_EARN_RATE));",
     );
@@ -404,7 +398,7 @@ describe("game contract", () => {
     );
     expect(source).toContain("function recordPackOpen(key, announce)");
     expect(source).toContain("recordPackOpen(key, true);");
-    expect(source).toContain("recordPackOpen(worker.packKey, false);");
+    expect(source).toContain("recordPackOpen(key, false);");
     expect(source).toContain("packMastery: G.packMastery");
     expect(source).toContain(
       'packMasteryLevel(penny.sourcePack || "standard")',
@@ -690,7 +684,7 @@ describe("game contract", () => {
     const source = readFileSync(gamePath, "utf8");
 
     expect(source).toContain("<div>${escapeHtml(p.year)}</div>");
-    expect(source).toContain('${escapeHtml(p.mint || "•")}');
+    expect(source).toContain('${escapeHtml(model.mint || "•")}');
     expect(source).toContain(
       '${escapeHtml(t("summary.best"))}</span><b>${escapeHtml(b.best.year)}',
     );
@@ -751,10 +745,6 @@ describe("game contract", () => {
       source.indexOf("function processPennyCrew()"),
       source.indexOf("function recoverPennyWorkers()"),
     );
-    const workerDrink = source.slice(
-      source.indexOf("function buyWorkerDrink(id)"),
-      source.indexOf("// ---- DEBT screen"),
-    );
     const copperGod = source.slice(
       source.indexOf("function copperGodOpen(key)"),
       source.indexOf("function processPackMasteryDaily()"),
@@ -772,12 +762,8 @@ describe("game contract", () => {
       "Cracking a Copper Gold roll costs <b>${COPPER_GOLD_ENERGY}",
     );
     expect(crew).toContain("worker.energy -= energy;");
-    expect(crew).toContain("const cost = workerPackCost(worker.packKey);");
-    expect(crew).toContain(
-      "G.stats.packTypesOpenedThisRun[worker.packKey] = true;",
-    );
-    expect(workerDrink).toContain("const maxEnergy = workerMaxEnergy();");
-    expect(workerDrink).not.toContain("Math.min(WORKER_MAX_ENERGY");
+    expect(crew).toContain("const energy = workerPackEnergy(key);");
+    expect(crew).toContain("G.stats.packTypesOpenedThisRun[key] = true;");
     expect(copperGod).toContain(
       'if (G.openRoll && G.openRoll.phase !== "done") return;',
     );

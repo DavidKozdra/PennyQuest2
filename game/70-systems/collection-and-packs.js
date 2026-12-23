@@ -920,7 +920,7 @@ function collectWorkerPenny(p, worker, batch = null) {
   G.weekStats.opened += 1;
   G.weekStats.bestPack =
     v >= (G.weekStats.best || 0)
-      ? p.sourcePack || worker.packKey || "standard"
+      ? p.sourcePack || worker.lastPack || "standard"
       : G.weekStats.bestPack || "standard";
   if (p.isKey) G.weekStats.keys += 1;
   if (pennyMarkCount(p) > 0) G.weekStats.errors += 1;
@@ -957,79 +957,143 @@ function collectWorkerPenny(p, worker, batch = null) {
   return { value: v, red: p.isRed ? 1 : 0 };
 }
 
+// The first pack in the player's pool, in catalog order, this monkey has the
+// energy to crack. Monkeys never shop; an empty pool means a quiet shift.
+function nextCrewPackKey(worker) {
+  return (
+    Object.keys(PACKS).find(
+      (key) =>
+        (G.packs[key] || 0) > 0 && worker.energy >= workerPackEnergy(key),
+    ) || ""
+  );
+}
+
 function processPennyCrew() {
   if (!G.crewUnlocked || !G.pennyWorkers.length) return null;
-  if (packBuyingLocked()) return null;
-  // Apes strong together: pool budgets before anyone shops, so the evening's
-  // packs get bought instead of stranded in one monkey's pocket.
-  balanceCrewBudgets();
+  // Apes strong together: share energy before the shift so a tired monkey can
+  // still crack a pack instead of idling next to a rested one.
+  balanceCrewEnergy();
   const report = { packs: 0, opened: 0, earned: 0, red: 0, masteryGifts: {} };
   const batch = { collected: [], setDeltas: [] };
   G.stats = normalizeStats(G.stats);
   G.pennypedia = normalizePennypedia(G.pennypedia);
   for (const worker of G.pennyWorkers) {
     if (!worker.enabled) continue;
-    if (
-      !PACKS[worker.packKey] ||
-      packCurrency(worker.packKey) !== "cash" ||
-      !packUnlocked(worker.packKey)
-    ) {
-      worker.packKey = "standard";
-    }
-    const pk = PACKS[worker.packKey];
-    const cost = workerPackCost(worker.packKey);
-    const energy = packEnergyCost(worker.packKey);
-    if (worker.budget < cost || worker.energy < energy) continue;
-    worker.budget -= cost;
-    worker.energy -= energy;
-    const retainedEnergy = energy - energySpent(energy);
-    if (retainedEnergy > 0) worker.energy += retainedEnergy;
-    worker.packsOpened += 1;
-    G.stats.packTypesOpenedThisRun[worker.packKey] = true;
-    const masteryBefore = earnedPackMasteryLevel(worker.packKey);
-    recordPackOpen(worker.packKey, false);
-    if (earnedPackMasteryLevel(worker.packKey) > masteryBefore) {
-      report.masteryGifts[worker.packKey] =
-        (report.masteryGifts[worker.packKey] || 0) + 1;
-    }
-    G.weekStats.rolls += 1;
-    report.packs += 1;
-    const seed = rollRng.int(1, 2 ** 31 - 1);
-    const pennies = generateRoll(
-      seed,
-      effectiveWorkerUpgrades(worker),
-      worker.packKey,
-    );
-    const monkeyLuckChance = monkeyLuckMarkChance();
-    if (monkeyLuckChance > 0) {
-      const monkeyLuckRng = new SeededStream(
-        (seed >>> 0) ^ fnv1a("monkey-luck"),
-      );
-      for (const penny of pennies) {
-        if (monkeyLuckRng.random() < monkeyLuckChance)
-          addPennyMark(penny, randomBonusMark(monkeyLuckRng, penny));
-      }
-      balanceSmudgeRoll(pennies);
-    }
-    applyPrincessDollarAuto(pennies, seed);
-    for (const penny of pennies) {
-      const kept = collectWorkerPenny(penny, worker, batch);
-      report.opened += 1;
-      report.earned += kept.value;
-      report.red += kept.red;
+    // A monkey works the pool until it is too tired for anything left in it.
+    // The cap only guards against an energy refund that never runs dry.
+    let shiftPacks = 0;
+    let key = nextCrewPackKey(worker);
+    while (key && shiftPacks < CREW_SHIFT_PACK_CAP) {
+      shiftPacks += 1;
+      crewCrackPack(worker, key, report, batch);
+      key = nextCrewPackKey(worker);
     }
   }
-  if (batch.collected.length) {
-    // Match repeated unshift ordering while settling the expensive
-    // collection-wide work once for the entire crew shift.
-    G.collection.unshift(...batch.collected.reverse());
-    trimCollection();
-    G.setCounts = collectionModel.applyDelta(G.setCounts, batch.setDeltas);
-    refreshAlbumCompletion(true);
-    checkPennypediaMilestones(false);
-    checkAchievements(true);
-  }
+  settleCrewBatch(batch);
   return report.packs > 0 ? report : null;
+}
+
+// One monkey cracks one pool pack: spend energy, record mastery, and collect
+// every penny into the shared batch. Shared by the live tick and the shift.
+function crewCrackPack(worker, key, report, batch) {
+  const energy = workerPackEnergy(key);
+  consumePack(key);
+  worker.lastPack = key;
+  worker.energy -= energy;
+  const retainedEnergy = energy - energySpent(energy);
+  if (retainedEnergy > 0) worker.energy += retainedEnergy;
+  worker.packsOpened += 1;
+  G.stats.packTypesOpenedThisRun[key] = true;
+  const masteryBefore = earnedPackMasteryLevel(key);
+  recordPackOpen(key, false);
+  if (earnedPackMasteryLevel(key) > masteryBefore) {
+    report.masteryGifts[key] = (report.masteryGifts[key] || 0) + 1;
+  }
+  G.weekStats.rolls += 1;
+  report.packs += 1;
+  const seed = rollRng.int(1, 2 ** 31 - 1);
+  const pennies = generateRoll(seed, effectiveWorkerUpgrades(worker), key);
+  const monkeyLuckChance = monkeyLuckMarkChance();
+  if (monkeyLuckChance > 0) {
+    const monkeyLuckRng = new SeededStream((seed >>> 0) ^ fnv1a("monkey-luck"));
+    for (const penny of pennies) {
+      if (monkeyLuckRng.random() < monkeyLuckChance)
+        addPennyMark(penny, randomBonusMark(monkeyLuckRng, penny));
+    }
+    balanceSmudgeRoll(pennies);
+  }
+  applyPrincessDollarAuto(pennies, seed);
+  for (const penny of pennies) {
+    const kept = collectWorkerPenny(penny, worker, batch);
+    report.opened += 1;
+    report.earned += kept.value;
+    report.red += kept.red;
+  }
+}
+
+function settleCrewBatch(batch) {
+  if (!batch.collected.length) return;
+  // Match repeated unshift ordering while settling the expensive
+  // collection-wide work once for the entire crew shift.
+  G.collection.unshift(...batch.collected.reverse());
+  trimCollection();
+  G.setCounts = collectionModel.applyDelta(G.setCounts, batch.setDeltas);
+  refreshAlbumCompletion(true);
+  checkPennypediaMilestones(false);
+  checkAchievements(true);
+}
+
+// Live crew: while the day clock runs, one monkey cracks one pool pack every
+// CREW_TICK_MIN_MS–CREW_TICK_MAX_MS. Workers take turns so the whole crew
+// shows up on the floor. Whatever energy is left still settles at closing.
+let crewTickRemainingMs = 0;
+let crewTickCursor = 0;
+function nextCrewTickDelay() {
+  return (
+    CREW_TICK_MIN_MS + Math.random() * (CREW_TICK_MAX_MS - CREW_TICK_MIN_MS)
+  );
+}
+
+function tickPennyCrew(elapsedMs) {
+  if (!G.crewUnlocked || !G.pennyWorkers.length) return null;
+  if (crewTickRemainingMs <= 0) crewTickRemainingMs = nextCrewTickDelay();
+  crewTickRemainingMs -= Math.max(0, Number(elapsedMs) || 0);
+  if (crewTickRemainingMs > 0) return null;
+  crewTickRemainingMs = nextCrewTickDelay();
+  balanceCrewEnergy();
+  const count = G.pennyWorkers.length;
+  for (let step = 0; step < count; step += 1) {
+    const index = (crewTickCursor + step) % count;
+    const worker = G.pennyWorkers[index];
+    if (!worker.enabled) continue;
+    const key = nextCrewPackKey(worker);
+    if (!key) continue;
+    crewTickCursor = (index + 1) % count;
+    const report = {
+      packs: 0,
+      opened: 0,
+      earned: 0,
+      red: 0,
+      masteryGifts: {},
+    };
+    const batch = { collected: [], setDeltas: [] };
+    G.stats = normalizeStats(G.stats);
+    G.pennypedia = normalizePennypedia(G.pennypedia);
+    crewCrackPack(worker, key, report, batch);
+    settleCrewBatch(batch);
+    const pk = PACKS[key] || PACKS.standard;
+    toast(
+      `${icon("tab-crew")} ${escapeHtml(worker.name)} cracked ${escapeHtml(pk.name)} for ${fmt$(report.earned)}${report.red ? ` · ${icon("redpenny2")} ${report.red}` : ""}${report.masteryGifts[key] ? " · MASTERY UP" : ""}`,
+      { html: true },
+    );
+    renderTopbar();
+    if (gsm.is("crew")) renderCrew();
+    if (gsm.is("open") && !G.openRoll) renderOpen();
+    if (gsm.is("counter")) paintCrackButton();
+    scheduleSave();
+    return { workerId: worker.id, key, report };
+  }
+  return null;
 }
 
 function recoverPennyWorkers() {

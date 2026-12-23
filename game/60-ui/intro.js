@@ -190,8 +190,8 @@ const CREW_UNLOCK_CUTSCENE = [
   "You understand the spread now: bank pennies at face value, copper sold into a market that forgot how to calm down.",
   "The table is too small. Bank rolls stay our bread and butter, but a real copper operation needs pipes, old fittings, whatever the walls are hiding.",
   "Bring me copper pipes. Pipes hire assistants. Assistants mean more rolls opened before the market cools off.",
-  "Each assistant gets a name, a bank-roll assignment, a budget, and an energy bar. You fund them, they buy packs, they open them at day end.",
-  "If they run out of budget, they stop. If they run out of energy, they stop. Buy them drinks or let them sleep it off.",
+  "Each assistant gets a name and an energy bar. At day end they crack packs you already own until they run out of energy.",
+  "No packs left, they stop. No energy left, they sleep it off and come back tomorrow.",
   `I am giving you ${CREW_UNLOCK_PIPE_GRANT} pipes to start. Open CREW on your phone and build me a copper operation.`,
 ];
 

@@ -26,6 +26,15 @@ export function group(parent, x = 0, y = 0, z = 0) {
   return g;
 }
 
+// Three's raycaster includes children of hidden groups. A stored prize or
+// a discarded wrapper should never intercept a tap on a live object.
+export function visibleSurface({ object }) {
+  if (object.isSprite || object.material.transparent) return false;
+  for (let node = object; node; node = node.parent)
+    if (!node.visible) return false;
+  return true;
+}
+
 const colors = new Map();
 export function paint(color) {
   if (!colors.has(color))
@@ -54,15 +63,17 @@ export function oval(parent, material, w, h, d, x, y, z) {
   m.scale.set(w, h, d);
   return m;
 }
+const cylinders = new Map();
 export function cylinder(parent, material, top, bottom, h, x, y, z, n = 12) {
-  return mesh(
-    parent,
-    new T.CylinderGeometry(top, bottom, h, n),
-    material,
-    x,
-    y,
-    z,
-  );
+  // Use a unit cylinder for each taper so pins, barrel hoops and fittings
+  // can share vertex buffers and be instanced with different dimensions.
+  const ratio = top / bottom;
+  const key = n + "/" + ratio;
+  if (!cylinders.has(key))
+    cylinders.set(key, new T.CylinderGeometry(ratio, 1, 1, n));
+  const piece = mesh(parent, cylinders.get(key), material, x, y, z);
+  piece.scale.set(bottom, h, bottom);
+  return piece;
 }
 
 let shadeMap;
@@ -114,4 +125,53 @@ export function glow(parent, x, y, z, radius, color) {
   sprite.scale.setScalar(radius);
   parent.add(sprite);
   return sprite;
+}
+
+// Fixed woodwork, fittings and ornaments can share one call per primitive.
+// Keep groups with moving joints separate from the fixed pieces.
+export function batchSolids(parent) {
+  const groups = new Map();
+  parent.updateWorldMatrix(true, true);
+  const inverse = parent.matrixWorld.clone().invert();
+  parent.traverse((object) => {
+    if (
+      !object.isMesh ||
+      object.isInstancedMesh ||
+      object.material.map ||
+      !object.material.isMeshLambertMaterial ||
+      object.material.transparent
+    )
+      return;
+    const key = object.geometry;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(object);
+  });
+  for (const [geometry, parts] of groups) {
+    if (parts.length < 2) continue;
+    const combined = new T.InstancedMesh(
+      geometry,
+      paint("#ffffff"),
+      parts.length,
+    );
+    const local = new T.Matrix4();
+    for (const [i, part] of parts.entries()) {
+      combined.setMatrixAt(
+        i,
+        local.multiplyMatrices(inverse, part.matrixWorld),
+      );
+      combined.setColorAt(i, part.material.color);
+      part.removeFromParent();
+    }
+    parent.add(combined);
+  }
+}
+
+// Stretch a unit oval between two moving joints in the same local space.
+const up = new T.Vector3(0, 1, 0);
+const axis = new T.Vector3();
+export function link(part, a, b, overlap = 0) {
+  axis.subVectors(b, a);
+  part.position.lerpVectors(a, b, 0.5);
+  part.scale.y = axis.length() / 2 + overlap;
+  part.quaternion.setFromUnitVectors(up, axis.normalize());
 }

@@ -46,17 +46,30 @@ function blank(size) {
   return material;
 }
 
+// Round the shoulders of lettering on the close-up die. A short, separable
+// filter smooths the height only, preserving the grain and stains underneath.
+function bevel(image) {
+  const width = image.width;
+  const data = image.data;
+  const row = new Uint8ClampedArray(width * width);
+  for (let i = 4; i < data.length - 4; i += 4)
+    row[i / 4] = (data[i - 4] + 2 * data[i] + data[i + 4]) / 4;
+  for (let i = width; i < row.length - width; i++)
+    data[4 * i] = (row[i - width] + 2 * row[i] + row[i + width]) / 4;
+}
+
 // Bake a soft raking light and contact shadows into the copper. WebGL also
 // uses the original height field to move the highlights as the coin turns.
 // The baked part keeps those recesses legible in thumbnails and software 3D.
 function finish(ctx, coin, size, x, y, relief) {
   const raw = ctx.getImageData(x, y, size, size);
+  if (size >= 512) bevel(raw);
   if (relief) relief.putImageData(raw, x, y);
   const metal = blank(size);
   const pixels = raw.data;
   const out = ctx.createImageData(size, size);
   const rgb = out.data;
-  const step = 4 * Math.max(1, Math.round(size / 223));
+  const step = 4 * Math.max(1, Math.round(size / 250));
   const rise = step * size;
   const wear = coin.grade * 0.25;
   const last = pixels.length - 4;
@@ -200,10 +213,14 @@ export function createMint(capacity, segments = 32, rings = 1) {
         .replace(
           "#include <uv_vertex>",
           `#include <uv_vertex>
-       vMapUv = (mapTransform * vec3(uv + coinTile, 1.0)).xy;
-       vBumpMapUv = vMapUv;
+       #ifdef USE_MAP
+         vMapUv = (mapTransform * vec3(uv + coinTile, 1.0)).xy;
+       #endif
+       #ifdef USE_BUMPMAP
+         vBumpMapUv = (bumpMapTransform * vec3(uv + coinTile, 1.0)).xy;
+       #endif
        #ifdef USE_DISPLACEMENTMAP
-         vDisplacementMapUv = vMapUv;
+         vDisplacementMapUv = (displacementMapTransform * vec3(uv + coinTile, 1.0)).xy;
        #endif`,
         )
         // Lift the engraved relief on close-ups and taper it into the bevel.
@@ -240,6 +257,7 @@ export function createMint(capacity, segments = 32, rings = 1) {
       material.map = atlas(width, height, columns * 2, rows, true);
       material.bumpMap = atlas(width, height, columns * 2, rows, false);
       if (rings > 1) material.displacementMap = material.bumpMap;
+      if (!old) material.needsUpdate = true;
     }
     const ctx = material.map.image.getContext("2d", {
       willReadFrequently: true,

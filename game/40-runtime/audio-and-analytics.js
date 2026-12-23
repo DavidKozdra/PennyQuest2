@@ -32,6 +32,17 @@ sounds.register("tick", {
   volume: 0.05,
   meta: { seq: [[1400, 0.03, "square", 0]] },
 });
+sounds.register("chair", {
+  path: "synth:chair",
+  volume: 0.18,
+  meta: {
+    seq: [
+      [146, 0.1, "triangle", 0],
+      [115, 0.14, "triangle", 53],
+      [72, 0.21, "sine", 103],
+    ],
+  },
+});
 sounds.register("crack", {
   path: "synth:crack",
   volume: 0.3,

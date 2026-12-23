@@ -758,10 +758,7 @@ function normalizePennyWorkers(workers) {
     let id = Math.max(1, Math.floor(finiteNumber(raw && raw.id, index + 1)));
     while (usedIds.has(id)) id += 1;
     usedIds.add(id);
-    const packKey =
-      PACKS[raw && raw.packKey] && packCurrency(raw.packKey) === "cash"
-        ? raw.packKey
-        : "standard";
+    const lastPack = PACKS[raw && raw.lastPack] ? raw.lastPack : "";
     const savedEnergy = Number(raw && raw.energy);
     return {
       id,
@@ -770,8 +767,7 @@ function normalizePennyWorkers(workers) {
         24,
       ),
       enabled: !raw || raw.enabled !== false,
-      packKey,
-      budget: Math.max(0, Math.floor(Number(raw && raw.budget) || 0)),
+      lastPack,
       energy: Math.max(
         0,
         Math.min(
@@ -788,7 +784,6 @@ function normalizePennyWorkers(workers) {
       specialization: WORKER_SPECS[raw && raw.specialization]
         ? raw.specialization
         : "",
-      preset: WORKER_PRESETS[raw && raw.preset] ? raw.preset : "safe",
     };
   });
 }
@@ -797,62 +792,9 @@ function effectiveWorkerUpgrades(worker) {
     { pipeBonus: 0, workerValue: 0, redBonus: 0 },
     G.upgrades,
   );
-  const preset = WORKER_PRESETS[worker && worker.preset];
-  if (preset) {
-    up.radar += preset.radar || 0;
-    up.magnifier += preset.magnifier || 0;
-    up.redBonus = (up.redBonus || 0) + (preset.redBonus || 0);
-    // Presets advertise their expected value bonus in the crew UI. Keep it
-    // on the live collector too, rather than letting the projection promise
-    // income a monkey can never earn.
-    up.workerValue =
-      (up.workerValue || 0) +
-      Math.max(0, (Number(preset.expectedValueMult) || 1) - 1);
-  }
   const spec = WORKER_SPECS[worker && worker.specialization];
   if (spec && spec.apply) spec.apply(up, worker);
   return up;
-}
-function projectedWorkerEconomy(worker) {
-  const source = worker || {};
-  const key = PACKS[source.packKey] ? source.packKey : "standard";
-  const cost = workerPackCost(key);
-  const energy = packEnergyCost(key);
-  const profile = PACKS[key] || PACKS.standard;
-  const preset = WORKER_PRESETS[source.preset] || WORKER_PRESETS.safe;
-  // A worker discount changes what their budget spends, never what is inside
-  // the pack. Basing this estimate on `workerPackCost()` made Monkey Luck
-  // look like it lowered a monkey's income. Use the pack's value reference
-  // instead, then layer on the worker-only payout effects the real collector
-  // applies after opening.
-  const valueReference = packEconomyReport(key, {
-    week: G.week,
-    goal: weeklyRent(),
-  }).cost;
-  const upgrades = effectiveWorkerUpgrades(source);
-  const workerValue =
-    key === "certified" || key === "lawsuit"
-      ? 1
-      : (1 + Math.max(0, Number(upgrades.workerValue) || 0)) *
-        monkeyLuckWorkerValueMult() *
-        (hasCharm("bananaCharm") ? 1 + BANANA_CHARM_EFFICIENCY : 1);
-  const expectedPayout = Math.max(
-    1,
-    Math.round(
-      valueReference *
-        (Number(profile.expectedReturnRatio) || 1) *
-        workerValue *
-        runTermTotal("crewIncome", 1),
-    ),
-  );
-  return {
-    packKey: key,
-    dailyCost: cost,
-    energyUse: energy,
-    expectedPayout,
-    breakEvenPacks: Math.max(1, Math.ceil(cost / expectedPayout)),
-    netPerPack: expectedPayout - cost,
-  };
 }
 function currentEnergyMax() {
   const upgrade = BEDDING_UPGRADES.find(
@@ -976,33 +918,21 @@ function grantBeerBoyDrink() {
   );
   return true;
 }
-// DOCTOR GENIUS MONKEYS: "Apes strong together." Level the crew's budgets so a
-// broke monkey can still buy a pack instead of idling while another hoards.
-function balanceCrewBudgets() {
+// DOCTOR GENIUS MONKEYS: "Apes strong together." Level the crew's energy so a
+// tired monkey can still crack a pack instead of idling while another rests.
+function balanceCrewEnergy() {
   if (!industryUpgradeHas("doctorGenius")) return false;
   const crew = G.pennyWorkers.filter((worker) => worker.enabled);
   if (crew.length < 2) return false;
   const pot = crew.reduce(
-    (sum, worker) => sum + Math.max(0, Number(worker.budget) || 0),
+    (sum, worker) => sum + Math.max(0, Number(worker.energy) || 0),
     0,
   );
-  if (pot <= 0) return false;
   const share = Math.floor(pot / crew.length);
   let remainder = pot - share * crew.length;
   for (const worker of crew) {
-    worker.budget = share + (remainder-- > 0 ? 1 : 0);
+    worker.energy = share + (remainder-- > 0 ? 1 : 0);
   }
-  // Doctor Genius keeps the team liquid without asking the player to babysit
-  // idle cash. Anything above two projected pack costs is reclaimed to the
-  // main wallet after the minimum operating float has been reserved.
-  let reclaimed = 0;
-  for (const worker of crew) {
-    const reserve = projectedWorkerEconomy(worker).dailyCost * 2;
-    const excess = Math.max(0, worker.budget - reserve);
-    worker.budget -= excess;
-    reclaimed += excess;
-  }
-  if (reclaimed > 0) G.cash += reclaimed;
   return true;
 }
 // A smudge award is a real Smudge Mark penny, not a separate currency: it goes

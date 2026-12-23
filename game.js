@@ -326,7 +326,7 @@ const CHARM_DEFS = {
   bananaCharm: {
     name: "BANANA CHARM",
     icon: "tab-crew",
-    desc: "Makes the crew 5% more efficient and their packs 5% cheaper.",
+    desc: "Makes the crew 5% more efficient and their packs take 5% less energy.",
     tags: ["charm", "crew"],
   },
   snowCharm: {
@@ -794,9 +794,11 @@ const CREW_UNLOCK_PIPE_GRANT = 8;
 const WORKER_HIRE_PIPE_COST = 8;
 const WORKER_MAX_ENERGY = 60;
 const WORKER_DAILY_RECOVERY = 15;
-const WORKER_PACK_DISCOUNT = 0.25;
-const WORKER_DRINK_COST = 25;
-const WORKER_DRINK_ENERGY = 20;
+// Monkeys crack pool packs until tired; this only stops a runaway refund loop.
+const CREW_SHIFT_PACK_CAP = 200;
+// While the day runs, one monkey cracks a pool pack every 10–15 seconds.
+const CREW_TICK_MIN_MS = 10_000;
+const CREW_TICK_MAX_MS = 15_000;
 const PIPE_FIND_CHANCE = 0.018;
 const FACTORY_UNLOCK_EARNED = 100000000; // $1,000,000 lifetime earned
 const FACTORY_COST = 12500000; // $125,000
@@ -902,7 +904,7 @@ const INDUSTRY_UPGRADE_DEFS = {
     tag: "MARKS",
     cost: 4,
     requires: "bananas",
-    desc: "+5% beneficial mark chance, +5% crew penny value, and -15% monkey pack cost per stack.",
+    desc: "+5% beneficial mark chance, +5% crew penny value, and -15% monkey energy per pack per stack.",
   },
   industrialist: {
     name: "MINES AND FACTORIES",
@@ -916,7 +918,7 @@ const INDUSTRY_UPGRADE_DEFS = {
     cost: 10,
     max: 1,
     requires: "bananas",
-    desc: "Apes strong together. At day end the crew trades budget between each other so no monkey idles broke while another hoards.",
+    desc: "Apes strong together. At day end the crew shares energy so no monkey idles tired while another rests.",
   },
   beerBoy: {
     name: "BEER BOY",
@@ -1011,25 +1013,19 @@ function monkeyLuckMarkChance() {
 function monkeyLuckWorkerValueMult() {
   return 1 + industryUpgradeLevel("monkeyLuck") * 0.05;
 }
-function workerPackCost(key) {
-  const base = packCost(key);
+// Monkeys never buy packs: they crack the ones already in the player's pool.
+// Crew discounts and penalties therefore act on the energy a crack takes.
+function workerPackEnergy(key) {
+  const base = packEnergyCost(key);
+  if (!base) return 0;
   const discount = Math.min(0.9, industryUpgradeLevel("monkeyLuck") * 0.15);
   const hungryCrew = Math.max(1, runTermTotal("crewCost", 1));
   const charmDiscount = hasCharm("bananaCharm")
     ? BANANA_CHARM_COST_DISCOUNT
     : 0;
-  // Crew buys wholesale before its earned discounts are applied. This keeps
-  // monkey budgets from burning at the same rate as hand-opened packs while
-  // preserving Monkey Luck and Banana Charm as meaningful upgrades.
   return Math.max(
     1,
-    Math.round(
-      base *
-        (1 - WORKER_PACK_DISCOUNT) *
-        (1 - discount) *
-        (1 - charmDiscount) *
-        hungryCrew,
-    ),
+    Math.round(base * (1 - discount) * (1 - charmDiscount) * hungryCrew),
   );
 }
 // Bananas raise the ceiling. Super Energy Man converts energy you would have
@@ -1490,42 +1486,6 @@ const WORKER_SPECS = {
     },
   },
 };
-const WORKER_PRESETS = {
-  safe: {
-    name: "Safe",
-    packKey: "standard",
-    tag: "reliable cash",
-    expectedValueMult: 1,
-  },
-  profit: {
-    name: "Profit",
-    packKey: "premium",
-    tag: "quality route",
-    expectedValueMult: 1.05,
-  },
-  keyHunt: {
-    name: "Key Hunt",
-    packKey: "lucky",
-    tag: "key dates",
-    expectedValueMult: 1.12,
-    radar: 2,
-  },
-  errorHunt: {
-    name: "Error Hunt",
-    packKey: "mold",
-    tag: "errors",
-    expectedValueMult: 1.1,
-    magnifier: 2,
-  },
-  redHunt: {
-    name: "Red Hunt",
-    packKey: "premium",
-    tag: "red pennies",
-    expectedValueMult: 1,
-    redBonus: 0.0012,
-  },
-};
-
 const MARKET_SEASONS = {
   steady: {
     name: "Steady Table",
@@ -1834,9 +1794,8 @@ const MODIFIER_DEFS = {
   hungry_crew: {
     id: "hungry_crew",
     name: "HUNGRY CREW",
-    description:
-      "Workers cost more to fund, but crew earnings gain a multiplier.",
-    penaltyCopy: "Worker pack funding costs 35% more.",
+    description: "Workers tire faster, but crew earnings gain a multiplier.",
+    penaltyCopy: "Workers spend 35% more energy per pack.",
     rewardCopy: "Crew earnings increase by 50%.",
     affectedSystems: ["crew"],
     penalty: { crewCost: 1.35 },
@@ -1844,7 +1803,7 @@ const MODIFIER_DEFS = {
     minimumViableStrategyTags: ["crew", "automation"],
     unlockWeek: 4,
     difficultyRating: 3,
-    desc: "Crew funding costs 35% more; crew earnings are multiplied by 1.5.",
+    desc: "Workers spend 35% more energy per pack; crew earnings are multiplied by 1.5.",
     crewCost: 1.35,
     crewIncome: 1.5,
   },
@@ -4327,10 +4286,14 @@ function normalizeOpenRoll(value) {
   };
 }
 
-function loadSave() {
+function loadSave({ settingsOnly = false } = {}) {
   try {
     const data = saveApi.load();
     if (!data) return false;
+    if (settingsOnly) {
+      G.settings = { ...G.settings, ...data.settings };
+      return true;
+    }
     G.difficulty = normalizeDifficulty(data.difficulty);
     G.cash = finiteNumber(data.cash, STARTING_CASH);
     G.shopVisited = data.shopVisited === true;
@@ -4377,6 +4340,16 @@ function loadSave() {
       Math.floor(Number(data.energyOverflow) || 0),
     );
     G.pennyWorkers = normalizePennyWorkers(data.pennyWorkers);
+    // Crew used to run on funded budgets. Monkeys now crack the shared pack
+    // pool, so any budget left in an older save goes back to the wallet.
+    const strandedBudget = (
+      Array.isArray(data.pennyWorkers) ? data.pennyWorkers : []
+    ).reduce(
+      (sum, raw) =>
+        sum + Math.max(0, Math.floor(Number(raw && raw.budget) || 0)),
+      0,
+    );
+    if (strandedBudget > 0) G.cash += strandedBudget;
     G.nextWorkerId = Math.max(
       1,
       Number(data.nextWorkerId) || 1,
@@ -5079,7 +5052,7 @@ const STRINGS = {
 
     "crew.pennyCrew": "PENNY CREW",
     "crew.crewBlurb":
-      "They buy assigned packs at a 25% crew discount and open them at day end. Tired workers recover overnight.",
+      "Hire with pipes. During the day a monkey cracks a pack from your pool every 10–15 seconds; at day end each finishes its shift until it runs out of energy. Tired workers recover overnight.",
     "crew.workers": "WORKERS",
     "crew.factories": "FACTORIES",
     "crew.factoriesLocked": "FACTORIES LOCKED",
@@ -5087,7 +5060,7 @@ const STRINGS = {
     "crew.minesLocked": "MINES LOCKED",
     "crew.paused": "PAUSED",
     "crew.ready": "READY",
-    "crew.needsBudget": "NEEDS BUDGET",
+    "crew.noPacks": "NO PACKS",
     "crew.needsEnergy": "NEEDS ENERGY",
     "crew.noSpecialty": "No specialty",
     "crew.metaLine": ({ packs, pennies, earned }) =>
@@ -5095,15 +5068,14 @@ const STRINGS = {
     "crew.on": "ON",
     "crew.off": "OFF",
     "crew.name": "NAME",
-    "crew.assignment": "ASSIGNMENT",
     "crew.specialization": "SPECIALIZATION",
     "crew.renameTitle": "NAME THIS PENNY MONKEY",
     "crew.renameHint": "MONKEY NAME",
     "crew.cancel": "CANCEL",
     "crew.saveName": "SAVE NAME",
     "crew.renameRequired": "Enter a name.",
-    "crew.budget": "BUDGET",
-    "crew.nextPack": ({ cost }) => `Next pack: ${cost}`,
+    "crew.nextPack": ({ pack }) => `Next shift: ${pack}`,
+    "crew.pool": "PACK POOL",
     "crew.energy": "ENERGY",
     "crew.needs": "Needs",
     "crew.nextBellRecovery": ({ energy }) => `Next bell: +${energy}`,
@@ -5111,8 +5083,6 @@ const STRINGS = {
     "crew.readyToSpec": "Ready to specialize",
     "crew.xpToSpec": ({ xp }) => `${xp} XP to specialty`,
     "crew.pickAt50": "Pick at 50 XP",
-    "crew.reclaim": "RECLAIM",
-    "crew.drink": "DRINK",
     "crew.hire": "HIRE",
     "crew.raymondExplains": "RAYMOND EXPLAINS",
     "crew.noCrew":
@@ -5389,7 +5359,7 @@ const STRINGS = {
     "industry.monkeyLuck.name": "MONKEY LUCK",
     "industry.monkeyLuck.tag": "MARKS",
     "industry.monkeyLuck.desc":
-      "+5% beneficial mark chance, +5% value for crew pennies, and -15% monkey pack cost per stack.",
+      "+5% beneficial mark chance, +5% value for crew pennies, and -15% monkey energy per pack per stack.",
     "industry.industrialist.name": "MINES AND FACTORIES",
     "industry.industrialist.tag": "INDUSTRY",
     "industry.industrialist.desc":
@@ -5397,7 +5367,7 @@ const STRINGS = {
     "industry.doctorGenius.name": "DOCTOR GENIUS MONKEYS",
     "industry.doctorGenius.tag": "APES",
     "industry.doctorGenius.desc":
-      "Apes strong together. At day end the crew trades budget between each other so no monkey idles broke while another hoards.",
+      "Apes strong together. At day end the crew shares energy so no monkey idles tired while another rests.",
     "industry.beerBoy.name": "BEER BOY",
     "industry.beerBoy.tag": "DRINK",
     "industry.beerBoy.desc":
@@ -5901,7 +5871,7 @@ const STRINGS = {
 
     "crew.pennyCrew": "EQUIPO DE CENTAVOS",
     "crew.crewBlurb":
-      "Compran los paquetes asignados con un 25 % de descuento y los abren al final del día. Los trabajadores cansados se recuperan por la noche.",
+      "Contrata con tuberías. Durante el día un mono abre un paquete de tu reserva cada 10–15 segundos; al final del día cada uno termina su turno hasta quedarse sin energía. Los trabajadores cansados se recuperan por la noche.",
     "crew.workers": "TRABAJADORES",
     "crew.factories": "FÁBRICAS",
     "crew.factoriesLocked": "FÁBRICAS BLOQUEADAS",
@@ -5909,7 +5879,7 @@ const STRINGS = {
     "crew.minesLocked": "MINAS BLOQUEADAS",
     "crew.paused": "EN PAUSA",
     "crew.ready": "LISTO",
-    "crew.needsBudget": "FALTA PRESUPUESTO",
+    "crew.noPacks": "SIN PAQUETES",
     "crew.needsEnergy": "FALTA ENERGÍA",
     "crew.noSpecialty": "Sin especialidad",
     "crew.metaLine": ({ packs, pennies, earned }) =>
@@ -5917,15 +5887,14 @@ const STRINGS = {
     "crew.on": "SÍ",
     "crew.off": "NO",
     "crew.name": "NOMBRE",
-    "crew.assignment": "ASIGNACIÓN",
     "crew.specialization": "ESPECIALIZACIÓN",
     "crew.renameTitle": "NOMBRA ESTE MONO DE CENTAVOS",
     "crew.renameHint": "NOMBRE DEL MONO",
     "crew.cancel": "CANCELAR",
     "crew.saveName": "GUARDAR NOMBRE",
     "crew.renameRequired": "Introduce un nombre.",
-    "crew.budget": "PRESUPUESTO",
-    "crew.nextPack": ({ cost }) => `Siguiente paquete: ${cost}`,
+    "crew.nextPack": ({ pack }) => `Próximo turno: ${pack}`,
+    "crew.pool": "RESERVA DE PAQUETES",
     "crew.energy": "ENERGÍA",
     "crew.needs": "Necesita",
     "crew.nextBellRecovery": ({ energy }) => `Próxima campana: +${energy}`,
@@ -5933,8 +5902,6 @@ const STRINGS = {
     "crew.readyToSpec": "Listo para especializarse",
     "crew.xpToSpec": ({ xp }) => `${xp} XP para especialidad`,
     "crew.pickAt50": "Elegir a los 50 XP",
-    "crew.reclaim": "RECUPERAR",
-    "crew.drink": "BEBIDA",
     "crew.hire": "CONTRATAR",
     "crew.raymondExplains": "RAYMOND TE EXPLICA",
     "crew.noCrew":
@@ -6228,7 +6195,7 @@ const STRINGS = {
     "industry.monkeyLuck.name": "SUERTE DE MONO",
     "industry.monkeyLuck.tag": "MARCAS",
     "industry.monkeyLuck.desc":
-      "+5% de prob. de marca beneficiosa, +5% de valor para los centavos del equipo y -15% del coste de paquetes del mono por acumulación.",
+      "+5% de prob. de marca beneficiosa, +5% de valor para los centavos del equipo y -15% de energía del mono por paquete por acumulación.",
     "industry.industrialist.name": "MINAS Y FÁBRICAS",
     "industry.industrialist.tag": "INDUSTRIA",
     "industry.industrialist.desc":
@@ -6236,7 +6203,7 @@ const STRINGS = {
     "industry.doctorGenius.name": "MONOS DOCTORES GENIOS",
     "industry.doctorGenius.tag": "SIMIOS",
     "industry.doctorGenius.desc":
-      "Los simios son fuertes juntos. Al final del día el equipo se reparte el presupuesto para que ningún mono quede parado sin blanca mientras otro acumula.",
+      "Los simios son fuertes juntos. Al final del día el equipo comparte energía para que ningún mono quede parado cansado mientras otro descansa.",
     "industry.beerBoy.name": "CHICO DE LA CERVEZA",
     "industry.beerBoy.tag": "BEBIDA",
     "industry.beerBoy.desc":
@@ -6749,7 +6716,7 @@ const STRINGS = {
 
     "crew.pennyCrew": "ÉQUIPE DES CENTIMES",
     "crew.crewBlurb":
-      "Ils achètent les packs assignés avec 25 % de réduction et les ouvrent en fin de journée. Les ouvriers fatigués récupèrent la nuit.",
+      "Embauchez avec des tuyaux. Pendant la journée, un singe ouvre un pack de votre réserve toutes les 10 à 15 secondes ; en fin de journée, chacun termine son service jusqu'à épuisement de son énergie. Les ouvriers fatigués récupèrent la nuit.",
     "crew.workers": "OUVRIERS",
     "crew.factories": "USINES",
     "crew.factoriesLocked": "USINES VERROUILLÉES",
@@ -6757,7 +6724,7 @@ const STRINGS = {
     "crew.minesLocked": "MINES VERROUILLÉES",
     "crew.paused": "EN PAUSE",
     "crew.ready": "PRÊT",
-    "crew.needsBudget": "BUDGET MANQUANT",
+    "crew.noPacks": "AUCUN PACK",
     "crew.needsEnergy": "ÉNERGIE MANQUANTE",
     "crew.noSpecialty": "Sans spécialité",
     "crew.metaLine": ({ packs, pennies, earned }) =>
@@ -6765,15 +6732,14 @@ const STRINGS = {
     "crew.on": "OUI",
     "crew.off": "NON",
     "crew.name": "NOM",
-    "crew.assignment": "AFFECTATION",
     "crew.specialization": "SPÉCIALISATION",
     "crew.renameTitle": "NOMMEZ CE SINGE À CENTIMES",
     "crew.renameHint": "NOM DU SINGE",
     "crew.cancel": "ANNULER",
     "crew.saveName": "ENREGISTRER LE NOM",
     "crew.renameRequired": "Saisissez un nom.",
-    "crew.budget": "BUDGET",
-    "crew.nextPack": ({ cost }) => `Pack suivant : ${cost}`,
+    "crew.nextPack": ({ pack }) => `Prochain service : ${pack}`,
+    "crew.pool": "RÉSERVE DE PACKS",
     "crew.energy": "ÉNERGIE",
     "crew.needs": "Requiert",
     "crew.nextBellRecovery": ({ energy }) => `Prochaine cloche : +${energy}`,
@@ -6781,8 +6747,6 @@ const STRINGS = {
     "crew.readyToSpec": "Prêt à se spécialiser",
     "crew.xpToSpec": ({ xp }) => `${xp} XP avant spécialité`,
     "crew.pickAt50": "Choisir à 50 XP",
-    "crew.reclaim": "RÉCUPÉRER",
-    "crew.drink": "BOISSON",
     "crew.hire": "EMBAUCHER",
     "crew.raymondExplains": "RAYMOND EXPLIQUE",
     "crew.noCrew":
@@ -7074,7 +7038,7 @@ const STRINGS = {
     "industry.monkeyLuck.name": "CHANCE DE SINGE",
     "industry.monkeyLuck.tag": "MARQUES",
     "industry.monkeyLuck.desc":
-      "+5 % de chance de marque avantageuse, +5 % de valeur pour les centimes de l'équipe et -15 % du coût des packs du singe par cumul.",
+      "+5 % de chance de marque avantageuse, +5 % de valeur pour les centimes de l'équipe et -15 % d'énergie du singe par pack par cumul.",
     "industry.industrialist.name": "MINES ET USINES",
     "industry.industrialist.tag": "INDUSTRIE",
     "industry.industrialist.desc":
@@ -7082,7 +7046,7 @@ const STRINGS = {
     "industry.doctorGenius.name": "SINGES DOCTEURS GÉNIES",
     "industry.doctorGenius.tag": "SINGES",
     "industry.doctorGenius.desc":
-      "Les singes sont plus forts ensemble. En fin de journée, l'équipe se partage le budget pour qu'aucun singe ne reste fauché pendant qu'un autre thésaurise.",
+      "Les singes sont plus forts ensemble. En fin de journée, l'équipe partage son énergie pour qu'aucun singe fatigué ne reste inactif pendant qu'un autre se repose.",
     "industry.beerBoy.name": "LE GARS DE LA BIÈRE",
     "industry.beerBoy.tag": "BOISSON",
     "industry.beerBoy.desc":
@@ -7595,7 +7559,7 @@ const STRINGS = {
 
     "crew.pennyCrew": "PENNY-TEAM",
     "crew.crewBlurb":
-      "Sie kaufen zugewiesene Packs mit 25 % Crew-Rabatt und öffnen sie am Tagesende. Müde Arbeiter erholen sich über Nacht.",
+      "Mit Rohren anheuern. Tagsüber öffnet ein Affe alle 10–15 Sekunden ein Pack aus deinem Vorrat; am Tagesende beendet jeder seine Schicht, bis seine Energie aufgebraucht ist. Müde Arbeiter erholen sich über Nacht.",
     "crew.workers": "ARBEITER",
     "crew.factories": "FABRIKEN",
     "crew.factoriesLocked": "FABRIKEN GESPERRT",
@@ -7603,7 +7567,7 @@ const STRINGS = {
     "crew.minesLocked": "MINEN GESPERRT",
     "crew.paused": "PAUSIERT",
     "crew.ready": "BEREIT",
-    "crew.needsBudget": "BRAUCHT BUDGET",
+    "crew.noPacks": "KEINE PACKS",
     "crew.needsEnergy": "BRAUCHT ENERGIE",
     "crew.noSpecialty": "Keine Spezialisierung",
     "crew.metaLine": ({ packs, pennies, earned }) =>
@@ -7611,15 +7575,14 @@ const STRINGS = {
     "crew.on": "AN",
     "crew.off": "AUS",
     "crew.name": "NAME",
-    "crew.assignment": "ZUWEISUNG",
     "crew.specialization": "SPEZIALISIERUNG",
     "crew.renameTitle": "BENENNE DIESEN PENNY-AFFEN",
     "crew.renameHint": "AFFENNAME",
     "crew.cancel": "ABBRECHEN",
     "crew.saveName": "NAMEN SPEICHERN",
     "crew.renameRequired": "Gib einen Namen ein.",
-    "crew.budget": "BUDGET",
-    "crew.nextPack": ({ cost }) => `Nächstes Pack: ${cost}`,
+    "crew.nextPack": ({ pack }) => `Nächste Schicht: ${pack}`,
+    "crew.pool": "PACK-VORRAT",
     "crew.energy": "ENERGIE",
     "crew.needs": "Braucht",
     "crew.nextBellRecovery": ({ energy }) => `Nächste Schicht: +${energy}`,
@@ -7627,8 +7590,6 @@ const STRINGS = {
     "crew.readyToSpec": "Bereit zur Spezialisierung",
     "crew.xpToSpec": ({ xp }) => `${xp} XP bis zur Spezialisierung`,
     "crew.pickAt50": "Wahl bei 50 XP",
-    "crew.reclaim": "ZURÜCKHOLEN",
-    "crew.drink": "GETRÄNK",
     "crew.hire": "ANHEUERN",
     "crew.raymondExplains": "RAYMOND ERKLÄRT",
     "crew.noCrew":
@@ -7912,7 +7873,7 @@ const STRINGS = {
     "industry.monkeyLuck.name": "AFFENGLÜCK",
     "industry.monkeyLuck.tag": "MARKEN",
     "industry.monkeyLuck.desc":
-      "+5 % Chance auf eine vorteilhafte Marke, +5 % Wert für Team-Pennys und -15 % Packkosten des Affen je Stapel.",
+      "+5 % Chance auf eine vorteilhafte Marke, +5 % Wert für Team-Pennys und -15 % Affen-Energie pro Pack je Stapel.",
     "industry.industrialist.name": "MINEN UND FABRIKEN",
     "industry.industrialist.tag": "INDUSTRIE",
     "industry.industrialist.desc":
@@ -7920,7 +7881,7 @@ const STRINGS = {
     "industry.doctorGenius.name": "DOKTOR-GENIE-AFFEN",
     "industry.doctorGenius.tag": "AFFEN",
     "industry.doctorGenius.desc":
-      "Affen sind gemeinsam stark. Am Tagesende teilt das Team das Budget, damit kein Affe pleite herumsteht, während ein anderer hortet.",
+      "Affen sind gemeinsam stark. Am Tagesende teilt das Team seine Energie, damit kein müder Affe herumsteht, während ein anderer ausruht.",
     "industry.beerBoy.name": "BIERJUNGE",
     "industry.beerBoy.tag": "GETRÄNK",
     "industry.beerBoy.desc":
@@ -8408,7 +8369,7 @@ const STRINGS = {
 
     "crew.pennyCrew": "ペニークルー",
     "crew.crewBlurb":
-      "割り当てられたパックをクルー価格の25%オフで購入し、1日の終わりに開封する。疲れた作業員は一晩で回復する。",
+      "パイプで雇用。日中はモンキーが10〜15秒ごとに手持ちのパックを1つ開封し、1日の終わりには各モンキーがエネルギーが尽きるまでシフトを続ける。疲れた作業員は一晩で回復する。",
     "crew.workers": "作業員",
     "crew.factories": "工場",
     "crew.factoriesLocked": "工場 ロック中",
@@ -8416,7 +8377,7 @@ const STRINGS = {
     "crew.minesLocked": "鉱山 ロック中",
     "crew.paused": "停止中",
     "crew.ready": "準備完了",
-    "crew.needsBudget": "予算不足",
+    "crew.noPacks": "パックなし",
     "crew.needsEnergy": "エネルギー不足",
     "crew.noSpecialty": "専門なし",
     "crew.metaLine": ({ packs, pennies, earned }) =>
@@ -8424,15 +8385,14 @@ const STRINGS = {
     "crew.on": "稼働",
     "crew.off": "停止",
     "crew.name": "名前",
-    "crew.assignment": "担当",
     "crew.specialization": "専門化",
     "crew.renameTitle": "ペニーモンキーに名前をつける",
     "crew.renameHint": "モンキーの名前",
     "crew.cancel": "キャンセル",
     "crew.saveName": "名前を保存",
     "crew.renameRequired": "名前を入力してください。",
-    "crew.budget": "予算",
-    "crew.nextPack": ({ cost }) => `次のパック: ${cost}`,
+    "crew.nextPack": ({ pack }) => `次のシフト: ${pack}`,
+    "crew.pool": "パック在庫",
     "crew.energy": "エネルギー",
     "crew.needs": "必要:",
     "crew.nextBellRecovery": ({ energy }) => `次のベル: +${energy}`,
@@ -8440,8 +8400,6 @@ const STRINGS = {
     "crew.readyToSpec": "専門化の準備完了",
     "crew.xpToSpec": ({ xp }) => `専門化まで ${xp} XP`,
     "crew.pickAt50": "50 XPで選択",
-    "crew.reclaim": "回収",
-    "crew.drink": "ドリンク",
     "crew.hire": "雇用",
     "crew.raymondExplains": "レイモンドの解説",
     "crew.noCrew":
@@ -8714,14 +8672,14 @@ const STRINGS = {
     "industry.monkeyLuck.name": "モンキーラック",
     "industry.monkeyLuck.tag": "刻印",
     "industry.monkeyLuck.desc":
-      "スタックごとにクルーのペニーに有利な刻印の確率 +5%、価値 +5%、モンキーのパック費用 -15%。",
+      "スタックごとにクルーのペニーに有利な刻印の確率 +5%、価値 +5%、モンキーのパック1つあたりのエネルギー -15%。",
     "industry.industrialist.name": "鉱山と工場",
     "industry.industrialist.tag": "産業",
     "industry.industrialist.desc": "スタックごとに工場収入と鉱山パイプ +20%。",
     "industry.doctorGenius.name": "天才博士モンキー",
     "industry.doctorGenius.tag": "類人猿",
     "industry.doctorGenius.desc":
-      "猿は共に強し。1日の終わりにクルーは互いに予算を融通し、誰かが溜め込む一方で無一文で遊んでいる猿が出ないようにする。",
+      "猿は共に強し。1日の終わりにクルーはエネルギーを分け合い、誰かが休む一方で疲れて遊んでいる猿が出ないようにする。",
     "industry.beerBoy.name": "ビール坊や",
     "industry.beerBoy.tag": "ドリンク",
     "industry.beerBoy.desc":
@@ -10443,9 +10401,20 @@ Object.assign(STRINGS.en, {
   "hud.recovery": "Recover 1 energy per second between packs.",
   "hud.alerts": ({ count }) =>
     `${count} ${count === 1 ? "notification" : "notifications"}`,
+  "hud.sit": "Sit",
+  "hud.stand": "Stand",
+  "hud.walk": "WASD to walk · Drag to look",
+  "hud.walkTouch": "Move with the stick · Drag to look",
   "hud.look":
-    "Drag or use WASD to look around. Tap the roll or press Space to crack it. Q / E switch packs. B buys the selected pack.",
+    "WASD to walk. Drag or use arrows to look. Click the chair or press F to sit or stand. Walk to the machine with E. At the desk, Space cracks, Q / E switch packs and B buys.",
+  "items.view3d": "View in 3D",
+  "gumball.leave": "Walk away",
+  "gumball.need": "Crack packs to earn MP for a turn.",
+  "items.previous": "Previous item",
+  "items.next": "Next item",
   "penny.inspect": "Inspect penny",
+  "penny.zoom": "Zoom in on mark",
+  "open.steel": "Steel",
   "penny.rotate": "Drag to turn · Tap to flip",
   "penny.previous": "Previous penny",
   "penny.next": "Next penny",
@@ -10478,9 +10447,20 @@ Object.assign(STRINGS.es, {
   "hud.recovery": "Recuperas 1 de energía por segundo entre paquetes.",
   "hud.alerts": ({ count }) =>
     `${count} ${count === 1 ? "notificación" : "notificaciones"}`,
+  "hud.sit": "Sentarse",
+  "hud.stand": "Levantarse",
+  "hud.walk": "WASD para andar · Arrastra para mirar",
+  "hud.walkTouch": "Muévete con la palanca · Arrastra para mirar",
   "hud.look":
-    "Arrastra o usa WASD para mirar. Toca el rollo o pulsa Espacio para abrirlo. Q / E cambian el paquete. B compra.",
+    "Camina con WASD y mira arrastrando o con las flechas. Toca la silla o pulsa F para sentarte o levantarte. Acércate a la máquina con E. En la mesa, Espacio abre, Q / E cambian el paquete y B compra.",
+  "items.view3d": "Ver en 3D",
+  "gumball.leave": "Alejarse",
+  "gumball.need": "Abre paquetes para ganar MP para una tirada.",
+  "items.previous": "Objeto anterior",
+  "items.next": "Objeto siguiente",
   "penny.inspect": "Examinar centavo",
+  "penny.zoom": "Ampliar marca",
+  "open.steel": "Acero",
   "penny.rotate": "Arrastra para girar · Toca para voltear",
   "penny.previous": "Centavo anterior",
   "penny.next": "Centavo siguiente",
@@ -10513,9 +10493,20 @@ Object.assign(STRINGS.fr, {
   "hud.phone": "TÉLÉPHONE",
   "hud.recovery": "Récupère 1 point d’énergie par seconde entre les packs.",
   "hud.alerts": ({ count }) => `${count} notification${count === 1 ? "" : "s"}`,
+  "hud.sit": "S’asseoir",
+  "hud.stand": "Se lever",
+  "hud.walk": "WASD pour marcher · Glissez pour regarder",
+  "hud.walkTouch": "Déplacez-vous avec le stick · Glissez pour regarder",
   "hud.look":
-    "Glissez ou utilisez WASD pour regarder. Touchez le rouleau ou appuyez sur Espace pour l’ouvrir. Q / E changent le pack. B pour acheter.",
+    "Marchez avec WASD. Glissez ou utilisez les flèches pour regarder. Touchez la chaise ou appuyez sur F pour vous asseoir ou vous lever. E pour aller à la machine. À table, Espace ouvre, Q / E changent de pack et B achète.",
+  "items.view3d": "Voir en 3D",
+  "gumball.leave": "S’éloigner",
+  "gumball.need": "Ouvrez des packs pour gagner des MP et jouer.",
+  "items.previous": "Objet précédent",
+  "items.next": "Objet suivant",
   "penny.inspect": "Examiner la pièce",
+  "penny.zoom": "Agrandir la marque",
+  "open.steel": "Acier",
   "penny.rotate": "Faites glisser pour tourner · Touchez pour retourner",
   "penny.previous": "Pièce précédente",
   "penny.next": "Pièce suivante",
@@ -10549,9 +10540,20 @@ Object.assign(STRINGS.de, {
   "hud.recovery": "Zwischen Packs erhältst du 1 Energie pro Sekunde.",
   "hud.alerts": ({ count }) =>
     `${count} ${count === 1 ? "Mitteilung" : "Mitteilungen"}`,
+  "hud.sit": "Hinsetzen",
+  "hud.stand": "Aufstehen",
+  "hud.walk": "WASD zum Gehen · Ziehen zum Umsehen",
+  "hud.walkTouch": "Stick zum Gehen · Ziehen zum Umsehen",
   "hud.look":
-    "Ziehen oder WASD zum Umsehen. Antippen oder Leertaste zum Öffnen. Q / E wechseln das Pack. B zum Kaufen.",
+    "Mit WASD gehen, mit Pfeiltasten oder Ziehen umsehen. Stuhl anklicken oder F zum Hinsetzen oder Aufstehen drücken. Mit E zum Automaten gehen. Am Tisch öffnet die Leertaste Rollen, Q / E wechseln das Pack und B kauft es.",
+  "items.view3d": "In 3D ansehen",
+  "gumball.leave": "Weggehen",
+  "gumball.need": "Öffne Packs, um MP für eine Runde zu verdienen.",
+  "items.previous": "Vorheriger Gegenstand",
+  "items.next": "Nächster Gegenstand",
   "penny.inspect": "Cent ansehen",
+  "penny.zoom": "Merkmal vergrößern",
+  "open.steel": "Stahl",
   "penny.rotate": "Ziehen zum Drehen · Tippen zum Wenden",
   "penny.previous": "Vorherige Münze",
   "penny.next": "Nächste Münze",
@@ -10583,9 +10585,20 @@ Object.assign(STRINGS.ja, {
   "hud.phone": "スマホ",
   "hud.recovery": "開封していない間は、毎秒エネルギーが1回復します。",
   "hud.alerts": ({ count }) => `通知 ${count} 件`,
+  "hud.sit": "座る",
+  "hud.stand": "立つ",
+  "hud.walk": "WASDで移動 · ドラッグで見回す",
+  "hud.walkTouch": "スティックで移動 · ドラッグで見回す",
   "hud.look":
-    "ドラッグかWASDで見回す。タップかスペースで開封。Q / Eでパック変更、Bで購入。",
+    "WASDで歩き、ドラッグか矢印キーで見回す。椅子をタップするかFで座る・立つ。Eでマシンへ。机ではスペースで開封、Q / Eでパック変更、Bで購入。",
+  "items.view3d": "3Dで見る",
+  "gumball.leave": "離れる",
+  "gumball.need": "パックを開けて抽選に必要なMPを獲得しよう。",
+  "items.previous": "前のアイテム",
+  "items.next": "次のアイテム",
   "penny.inspect": "硬貨を調べる",
+  "penny.zoom": "刻印を拡大",
+  "open.steel": "鋼鉄",
   "penny.rotate": "ドラッグで回転 · タップで裏返す",
   "penny.previous": "前の硬貨",
   "penny.next": "次の硬貨",
@@ -10618,9 +10631,20 @@ Object.assign(PT_STRINGS, {
   "hud.recovery": "Recupera 1 de energia por segundo entre pacotes.",
   "hud.alerts": ({ count }) =>
     `${count} ${count === 1 ? "notificação" : "notificações"}`,
+  "hud.sit": "Sentar",
+  "hud.stand": "Levantar",
+  "hud.walk": "WASD para andar · Arraste para olhar",
+  "hud.walkTouch": "Use o direcional para andar · Arraste para olhar",
   "hud.look":
-    "Arraste ou use WASD para olhar. Toque no rolo ou pressione Espaço para abrir. Q / E trocam o pacote. B compra.",
+    "Ande com WASD. Arraste ou use as setas para olhar. Toque na cadeira ou pressione F para sentar ou levantar. Vá até a máquina com E. Na mesa, Espaço abre o rolo, Q / E trocam o pacote e B compra.",
+  "items.view3d": "Ver em 3D",
+  "gumball.leave": "Sair",
+  "gumball.need": "Abra pacotes para ganhar MP e jogar.",
+  "items.previous": "Item anterior",
+  "items.next": "Próximo item",
   "penny.inspect": "Examinar centavo",
+  "penny.zoom": "Ampliar marca",
+  "open.steel": "Aço",
   "penny.rotate": "Arraste para girar · Toque para virar",
   "penny.previous": "Centavo anterior",
   "penny.next": "Próximo centavo",
@@ -10653,8 +10677,20 @@ Object.assign(ZH_STRINGS, {
   "hud.phone": "手机",
   "hud.recovery": "不开包时每秒恢复 1 点能量。",
   "hud.alerts": ({ count }) => `${count} 条通知`,
-  "hud.look": "拖动或用 WASD 环顾。点按或按空格键开包。Q / E 切换，B 购买。",
+  "hud.sit": "坐下",
+  "hud.stand": "起身",
+  "hud.walk": "WASD 移动 · 拖动环顾",
+  "hud.walkTouch": "摇杆移动 · 拖动环顾",
+  "hud.look":
+    "用 WASD 移动，拖动或用方向键环顾。点按椅子或按 F 坐下或起身。按 E 走到扭蛋机旁。坐下后按空格键开包，Q / E 切换，B 购买。",
+  "items.view3d": "查看 3D 模型",
+  "gumball.leave": "离开",
+  "gumball.need": "开包赚取 MP 即可抽奖。",
+  "items.previous": "上一件物品",
+  "items.next": "下一件物品",
   "penny.inspect": "查看硬币",
+  "penny.zoom": "放大标记",
+  "open.steel": "钢",
   "penny.rotate": "拖动旋转 · 轻触翻面",
   "penny.previous": "上一枚硬币",
   "penny.next": "下一枚硬币",
@@ -10684,9 +10720,20 @@ Object.assign(KO_STRINGS, {
   "hud.phone": "휴대폰",
   "hud.recovery": "팩을 열지 않는 동안 초당 에너지가 1 회복됩니다.",
   "hud.alerts": ({ count }) => `알림 ${count}개`,
+  "hud.sit": "앉기",
+  "hud.stand": "일어나기",
+  "hud.walk": "WASD로 이동 · 드래그로 둘러보기",
+  "hud.walkTouch": "스틱으로 이동 · 드래그로 둘러보기",
   "hud.look":
-    "드래그 또는 WASD로 둘러보고 탭이나 스페이스로 개봉하세요. Q / E로 팩을 바꾸고 B로 구매합니다.",
+    "WASD로 걷고 드래그나 방향키로 둘러보세요. 의자를 누르거나 F로 앉고 일어섭니다. E로 뽑기 기계에 다가갑니다. 앉으면 스페이스로 개봉하고 Q / E로 팩을 바꾸고 B로 구매합니다.",
+  "items.view3d": "3D로 보기",
+  "gumball.leave": "돌아가기",
+  "gumball.need": "팩을 열어 뽑기에 필요한 MP를 모으세요.",
+  "items.previous": "이전 아이템",
+  "items.next": "다음 아이템",
   "penny.inspect": "동전 살펴보기",
+  "penny.zoom": "표식 확대",
+  "open.steel": "강철",
   "penny.rotate": "드래그하여 회전 · 탭하여 뒤집기",
   "penny.previous": "이전 동전",
   "penny.next": "다음 동전",
@@ -10861,6 +10908,17 @@ sounds.register("tick", {
   path: "synth:tick",
   volume: 0.05,
   meta: { seq: [[1400, 0.03, "square", 0]] },
+});
+sounds.register("chair", {
+  path: "synth:chair",
+  volume: 0.18,
+  meta: {
+    seq: [
+      [146, 0.1, "triangle", 0],
+      [115, 0.14, "triangle", 53],
+      [72, 0.21, "sine", 103],
+    ],
+  },
 });
 sounds.register("crack", {
   path: "synth:crack",
@@ -13341,18 +13399,20 @@ function applyPendingCharmToManualRoll(pennies, rollSeed) {
   G.pendingCharmEffect = "";
   return true;
 }
-function gumballOdds() {
+function gumballOdds(protectedTurn = false) {
   const rain = Math.min(5, dollarTreeLevel("makeItRain"));
+  // A protected miss used to be remapped from [0.9, 1) into [0.81, 0.9),
+  // entirely within the Dollar band. Express it in the displayed odds too.
   return {
     item: 0.48 - rain * 0.05,
     bundle: 0.2,
-    dollar: 0.22 + rain * 0.05,
-    nothing: 0.1,
+    dollar: (protectedTurn ? 0.32 : 0.22) + rain * 0.05,
+    nothing: protectedTurn ? 0 : 0.1,
   };
 }
-function gumballOutcomeForRoll(value) {
+function gumballOutcomeForRoll(value, protectedTurn = false) {
   const roll = Math.max(0, Math.min(0.999999999, Number(value) || 0));
-  const odds = gumballOdds();
+  const odds = gumballOdds(protectedTurn);
   if (roll < odds.item) return "item";
   if (roll < odds.item + odds.bundle) return "bundle";
   if (roll < odds.item + odds.bundle + odds.dollar) return "dollar";
@@ -13372,19 +13432,16 @@ function grantGumballPackBundle() {
   }
   return granted;
 }
-function rollGumball(forcedRoll) {
+function rollGumball(forcedRoll, inWorld = false) {
   if (G.packMasteryPoints < GUMBALL_COST_MP) return null;
   G.packMasteryPoints -= GUMBALL_COST_MP;
   G.gumballRolls = Math.max(0, Math.floor(Number(G.gumballRolls) || 0)) + 1;
   const roll = forcedRoll == null ? itemRng.random() : forcedRoll;
-  let outcome = gumballOutcomeForRoll(roll);
-  // A dud is a soft loss, never a dead end: refund part of the MP and arm
-  // the following pull so an otherwise-empty result is converted to reward.
-  if (G.gumballPity && outcome === "nothing")
-    outcome = gumballOutcomeForRoll(roll * (1 - gumballOdds().nothing));
+  const outcome = gumballOutcomeForRoll(roll, G.gumballPity);
   let label = "Nothing. The machine keeps the MP.";
   let itemKind = "";
   let itemType = "";
+  let colors, id;
   if (outcome === "item") {
     const keys = Object.keys(CHARM_DEFS);
     const key = keys[Math.floor(itemRng.random() * keys.length)] || keys[0];
@@ -13394,6 +13451,10 @@ function rollGumball(forcedRoll) {
     itemType = key;
   } else if (outcome === "bundle") {
     const packs = grantGumballPackBundle();
+    if (inWorld)
+      colors = packs.map(
+        (key) => PACK_SPRITES[key]?.paper || PACKS[key].colors[0],
+      );
     const counts = packs.reduce(
       (out, key) => Object.assign(out, { [key]: (out[key] || 0) + 1 }),
       {},
@@ -13403,6 +13464,7 @@ function rollGumball(forcedRoll) {
       .join(" · ");
   } else if (outcome === "dollar") {
     const dollar = grantDollar();
+    id = dollar.id;
     label = `${DOLLAR_DEFS[dollar.type].name} · ${dollarRarity(dollar.type)}${dollar.marks.length ? ` · ${dollar.marks.map((mark) => mark.name).join(", ")}` : " · clean"}`;
     itemKind = "dollar";
     itemType = dollar.type;
@@ -13427,14 +13489,18 @@ function rollGumball(forcedRoll) {
     result,
     ...normalizeGumballHistory(G.gumballHistory),
   ]);
-  play(
-    outcome === "nothing" ? "thud" : outcome === "dollar" ? "jackpot" : "win",
-  );
-  if (outcome !== "nothing") moneyBurst();
-  toast(`Gumball: ${label}`);
+  // Settle once at the crank. The scene only reveals the recorded result,
+  // even when the player walks away or reloads before the capsule opens.
+  if (!inWorld) {
+    play(
+      outcome === "nothing" ? "thud" : outcome === "dollar" ? "jackpot" : "win",
+    );
+    if (outcome !== "nothing") moneyBurst();
+    toast(`Gumball: ${label}`);
+  }
   scheduleSave();
   refreshAll();
-  return result;
+  return inWorld ? { ...result, id, colors } : result;
 }
 function buyDollarTreeUpgrade(key) {
   const def = DOLLAR_TREE_DEFS[key];
@@ -14813,10 +14879,7 @@ function normalizePennyWorkers(workers) {
     let id = Math.max(1, Math.floor(finiteNumber(raw && raw.id, index + 1)));
     while (usedIds.has(id)) id += 1;
     usedIds.add(id);
-    const packKey =
-      PACKS[raw && raw.packKey] && packCurrency(raw.packKey) === "cash"
-        ? raw.packKey
-        : "standard";
+    const lastPack = PACKS[raw && raw.lastPack] ? raw.lastPack : "";
     const savedEnergy = Number(raw && raw.energy);
     return {
       id,
@@ -14825,8 +14888,7 @@ function normalizePennyWorkers(workers) {
         24,
       ),
       enabled: !raw || raw.enabled !== false,
-      packKey,
-      budget: Math.max(0, Math.floor(Number(raw && raw.budget) || 0)),
+      lastPack,
       energy: Math.max(
         0,
         Math.min(
@@ -14843,7 +14905,6 @@ function normalizePennyWorkers(workers) {
       specialization: WORKER_SPECS[raw && raw.specialization]
         ? raw.specialization
         : "",
-      preset: WORKER_PRESETS[raw && raw.preset] ? raw.preset : "safe",
     };
   });
 }
@@ -14852,62 +14913,9 @@ function effectiveWorkerUpgrades(worker) {
     { pipeBonus: 0, workerValue: 0, redBonus: 0 },
     G.upgrades,
   );
-  const preset = WORKER_PRESETS[worker && worker.preset];
-  if (preset) {
-    up.radar += preset.radar || 0;
-    up.magnifier += preset.magnifier || 0;
-    up.redBonus = (up.redBonus || 0) + (preset.redBonus || 0);
-    // Presets advertise their expected value bonus in the crew UI. Keep it
-    // on the live collector too, rather than letting the projection promise
-    // income a monkey can never earn.
-    up.workerValue =
-      (up.workerValue || 0) +
-      Math.max(0, (Number(preset.expectedValueMult) || 1) - 1);
-  }
   const spec = WORKER_SPECS[worker && worker.specialization];
   if (spec && spec.apply) spec.apply(up, worker);
   return up;
-}
-function projectedWorkerEconomy(worker) {
-  const source = worker || {};
-  const key = PACKS[source.packKey] ? source.packKey : "standard";
-  const cost = workerPackCost(key);
-  const energy = packEnergyCost(key);
-  const profile = PACKS[key] || PACKS.standard;
-  const preset = WORKER_PRESETS[source.preset] || WORKER_PRESETS.safe;
-  // A worker discount changes what their budget spends, never what is inside
-  // the pack. Basing this estimate on `workerPackCost()` made Monkey Luck
-  // look like it lowered a monkey's income. Use the pack's value reference
-  // instead, then layer on the worker-only payout effects the real collector
-  // applies after opening.
-  const valueReference = packEconomyReport(key, {
-    week: G.week,
-    goal: weeklyRent(),
-  }).cost;
-  const upgrades = effectiveWorkerUpgrades(source);
-  const workerValue =
-    key === "certified" || key === "lawsuit"
-      ? 1
-      : (1 + Math.max(0, Number(upgrades.workerValue) || 0)) *
-        monkeyLuckWorkerValueMult() *
-        (hasCharm("bananaCharm") ? 1 + BANANA_CHARM_EFFICIENCY : 1);
-  const expectedPayout = Math.max(
-    1,
-    Math.round(
-      valueReference *
-        (Number(profile.expectedReturnRatio) || 1) *
-        workerValue *
-        runTermTotal("crewIncome", 1),
-    ),
-  );
-  return {
-    packKey: key,
-    dailyCost: cost,
-    energyUse: energy,
-    expectedPayout,
-    breakEvenPacks: Math.max(1, Math.ceil(cost / expectedPayout)),
-    netPerPack: expectedPayout - cost,
-  };
 }
 function currentEnergyMax() {
   const upgrade = BEDDING_UPGRADES.find(
@@ -15031,33 +15039,21 @@ function grantBeerBoyDrink() {
   );
   return true;
 }
-// DOCTOR GENIUS MONKEYS: "Apes strong together." Level the crew's budgets so a
-// broke monkey can still buy a pack instead of idling while another hoards.
-function balanceCrewBudgets() {
+// DOCTOR GENIUS MONKEYS: "Apes strong together." Level the crew's energy so a
+// tired monkey can still crack a pack instead of idling while another rests.
+function balanceCrewEnergy() {
   if (!industryUpgradeHas("doctorGenius")) return false;
   const crew = G.pennyWorkers.filter((worker) => worker.enabled);
   if (crew.length < 2) return false;
   const pot = crew.reduce(
-    (sum, worker) => sum + Math.max(0, Number(worker.budget) || 0),
+    (sum, worker) => sum + Math.max(0, Number(worker.energy) || 0),
     0,
   );
-  if (pot <= 0) return false;
   const share = Math.floor(pot / crew.length);
   let remainder = pot - share * crew.length;
   for (const worker of crew) {
-    worker.budget = share + (remainder-- > 0 ? 1 : 0);
+    worker.energy = share + (remainder-- > 0 ? 1 : 0);
   }
-  // Doctor Genius keeps the team liquid without asking the player to babysit
-  // idle cash. Anything above two projected pack costs is reclaimed to the
-  // main wallet after the minimum operating float has been reserved.
-  let reclaimed = 0;
-  for (const worker of crew) {
-    const reserve = projectedWorkerEconomy(worker).dailyCost * 2;
-    const excess = Math.max(0, worker.budget - reserve);
-    worker.budget -= excess;
-    reclaimed += excess;
-  }
-  if (reclaimed > 0) G.cash += reclaimed;
   return true;
 }
 // A smudge award is a real Smudge Mark penny, not a separate currency: it goes
@@ -15567,10 +15563,8 @@ function phoneAppAlerts() {
     crew:
       G.crewUnlocked &&
       (!G.crewVisited ||
-        G.pennyWorkers.some(
-          (worker) =>
-            worker.enabled && worker.budget < workerPackCost(worker.packKey),
-        )),
+        (G.pennyWorkers.some((worker) => worker.enabled) &&
+          !Object.values(G.packs).some((count) => count > 0))),
     items: G.dollars.length > 0 && walletDollarCount() === 0,
   };
 }
@@ -17052,15 +17046,11 @@ function renderCounter() {
   el.querySelector("#pack-prev").classList.toggle("is-hidden", !carousel);
   el.querySelector("#pack-next").classList.toggle("is-hidden", !carousel);
   const pk = PACKS[selPack] || PACKS.standard;
-  const owned = G.packs[selPack] || 0;
   const powered = redButtonUnlocked();
   desk.classList.toggle("taped-pack", selPack === "kozdra");
   el.querySelector("#pack-card").style.background =
     `linear-gradient(135deg, ${pk.colors[0]}, ${pk.colors[1]})`;
   el.querySelector("#pack-name").textContent = packName(selPack);
-  const ownedBadge = el.querySelector("#pack-owned");
-  ownedBadge.textContent = String(owned);
-  ownedBadge.classList.toggle("empty", owned <= 0);
   el.querySelector("#pack-count").innerHTML =
     `${escapeHtml(t("counter.packCount", { size: pk.size }))}${powered ? `+1 ${masteryStar()}` : `${packEnergyCost(selPack)}${icon("energy")} ${escapeHtml(t("counter.toCrack"))}`}`;
   const masteryOpened = Math.max(
@@ -17169,6 +17159,9 @@ function paintCrackButton() {
   const crack = el.querySelector("#btn-crack");
   const owned = G.packs[selPack] || 0;
   const powered = redButtonUnlocked();
+  const ownedBadge = el.querySelector("#pack-owned");
+  ownedBadge.textContent = String(owned);
+  ownedBadge.classList.toggle("empty", owned <= 0);
   const tooTired = owned > 0 && G.energy < packEnergyCost(selPack);
   const waiting = !!tableView && tooTired;
   crack.innerHTML = waiting
@@ -17183,6 +17176,11 @@ function paintCrackButton() {
       ? t("counter.tooTiredTitle")
       : "";
   crack.classList.toggle("tired", tooTired);
+  // An empty pool is a dead end until the player buys: nudge them to the buy
+  // button. Only when it can actually be pressed.
+  const buy = el.querySelector("#btn-buy-pack");
+  const poolEmpty = !Object.values(G.packs).some((n) => Number(n) > 0);
+  buy.classList.toggle("buy-attention", poolEmpty && !buy.disabled);
   crack.classList.toggle("red-opener", powered);
   if (powered) {
     const plan = redButtonPlan();
@@ -17699,10 +17697,11 @@ function renderCurrentPenny() {
   const face = el.querySelector("#penny-face");
   face.setAttribute("aria-label", t("penny.inspect") + " · " + p.year);
   face.title = t("penny.inspect");
-  if (!showPennyFace(face, p, 176)) {
+  const model = pennyModel(p);
+  if (!showPennyFace(face, model, 176)) {
     face.innerHTML = `<div style="transform:rotate(-8deg);">
         <div>${escapeHtml(p.year)}</div>
-        <div style="font-size:1rem;margin-top:0.25rem;">${escapeHtml(p.mint || "•")}</div>
+        <div style="font-size:1rem;margin-top:0.25rem;">${escapeHtml(model.mint || "•")}</div>
         <div style="font-size:0.4375rem;margin-top:0.375rem;opacity:.8;">${escapeHtml(t("open.oneCent"))}</div>
       </div>`;
   }
@@ -17738,8 +17737,13 @@ function renderCurrentPenny() {
 
   el.querySelector("#p-year").textContent = p.year;
   el.querySelector("#p-mintline").textContent = t("open.mintLine", {
-    mint: p.mint || t("open.philly"),
-    metal: p.isCopper ? t("open.copper") : t("open.zinc"),
+    mint: model.variety === "No D" ? "—" : model.mint || t("open.philly"),
+    metal:
+      model.variety === "Steel"
+        ? t("open.steel")
+        : model.copper
+          ? t("open.copper")
+          : t("open.zinc"),
   });
   el.querySelector("#p-sofar").textContent = t("open.rollTotal", {
     amount: fmt$(roll.collectedCents),
@@ -18791,7 +18795,7 @@ function collectWorkerPenny(p, worker, batch = null) {
   G.weekStats.opened += 1;
   G.weekStats.bestPack =
     v >= (G.weekStats.best || 0)
-      ? p.sourcePack || worker.packKey || "standard"
+      ? p.sourcePack || worker.lastPack || "standard"
       : G.weekStats.bestPack || "standard";
   if (p.isKey) G.weekStats.keys += 1;
   if (pennyMarkCount(p) > 0) G.weekStats.errors += 1;
@@ -18828,79 +18832,143 @@ function collectWorkerPenny(p, worker, batch = null) {
   return { value: v, red: p.isRed ? 1 : 0 };
 }
 
+// The first pack in the player's pool, in catalog order, this monkey has the
+// energy to crack. Monkeys never shop; an empty pool means a quiet shift.
+function nextCrewPackKey(worker) {
+  return (
+    Object.keys(PACKS).find(
+      (key) =>
+        (G.packs[key] || 0) > 0 && worker.energy >= workerPackEnergy(key),
+    ) || ""
+  );
+}
+
 function processPennyCrew() {
   if (!G.crewUnlocked || !G.pennyWorkers.length) return null;
-  if (packBuyingLocked()) return null;
-  // Apes strong together: pool budgets before anyone shops, so the evening's
-  // packs get bought instead of stranded in one monkey's pocket.
-  balanceCrewBudgets();
+  // Apes strong together: share energy before the shift so a tired monkey can
+  // still crack a pack instead of idling next to a rested one.
+  balanceCrewEnergy();
   const report = { packs: 0, opened: 0, earned: 0, red: 0, masteryGifts: {} };
   const batch = { collected: [], setDeltas: [] };
   G.stats = normalizeStats(G.stats);
   G.pennypedia = normalizePennypedia(G.pennypedia);
   for (const worker of G.pennyWorkers) {
     if (!worker.enabled) continue;
-    if (
-      !PACKS[worker.packKey] ||
-      packCurrency(worker.packKey) !== "cash" ||
-      !packUnlocked(worker.packKey)
-    ) {
-      worker.packKey = "standard";
-    }
-    const pk = PACKS[worker.packKey];
-    const cost = workerPackCost(worker.packKey);
-    const energy = packEnergyCost(worker.packKey);
-    if (worker.budget < cost || worker.energy < energy) continue;
-    worker.budget -= cost;
-    worker.energy -= energy;
-    const retainedEnergy = energy - energySpent(energy);
-    if (retainedEnergy > 0) worker.energy += retainedEnergy;
-    worker.packsOpened += 1;
-    G.stats.packTypesOpenedThisRun[worker.packKey] = true;
-    const masteryBefore = earnedPackMasteryLevel(worker.packKey);
-    recordPackOpen(worker.packKey, false);
-    if (earnedPackMasteryLevel(worker.packKey) > masteryBefore) {
-      report.masteryGifts[worker.packKey] =
-        (report.masteryGifts[worker.packKey] || 0) + 1;
-    }
-    G.weekStats.rolls += 1;
-    report.packs += 1;
-    const seed = rollRng.int(1, 2 ** 31 - 1);
-    const pennies = generateRoll(
-      seed,
-      effectiveWorkerUpgrades(worker),
-      worker.packKey,
-    );
-    const monkeyLuckChance = monkeyLuckMarkChance();
-    if (monkeyLuckChance > 0) {
-      const monkeyLuckRng = new SeededStream(
-        (seed >>> 0) ^ fnv1a("monkey-luck"),
-      );
-      for (const penny of pennies) {
-        if (monkeyLuckRng.random() < monkeyLuckChance)
-          addPennyMark(penny, randomBonusMark(monkeyLuckRng, penny));
-      }
-      balanceSmudgeRoll(pennies);
-    }
-    applyPrincessDollarAuto(pennies, seed);
-    for (const penny of pennies) {
-      const kept = collectWorkerPenny(penny, worker, batch);
-      report.opened += 1;
-      report.earned += kept.value;
-      report.red += kept.red;
+    // A monkey works the pool until it is too tired for anything left in it.
+    // The cap only guards against an energy refund that never runs dry.
+    let shiftPacks = 0;
+    let key = nextCrewPackKey(worker);
+    while (key && shiftPacks < CREW_SHIFT_PACK_CAP) {
+      shiftPacks += 1;
+      crewCrackPack(worker, key, report, batch);
+      key = nextCrewPackKey(worker);
     }
   }
-  if (batch.collected.length) {
-    // Match repeated unshift ordering while settling the expensive
-    // collection-wide work once for the entire crew shift.
-    G.collection.unshift(...batch.collected.reverse());
-    trimCollection();
-    G.setCounts = collectionModel.applyDelta(G.setCounts, batch.setDeltas);
-    refreshAlbumCompletion(true);
-    checkPennypediaMilestones(false);
-    checkAchievements(true);
-  }
+  settleCrewBatch(batch);
   return report.packs > 0 ? report : null;
+}
+
+// One monkey cracks one pool pack: spend energy, record mastery, and collect
+// every penny into the shared batch. Shared by the live tick and the shift.
+function crewCrackPack(worker, key, report, batch) {
+  const energy = workerPackEnergy(key);
+  consumePack(key);
+  worker.lastPack = key;
+  worker.energy -= energy;
+  const retainedEnergy = energy - energySpent(energy);
+  if (retainedEnergy > 0) worker.energy += retainedEnergy;
+  worker.packsOpened += 1;
+  G.stats.packTypesOpenedThisRun[key] = true;
+  const masteryBefore = earnedPackMasteryLevel(key);
+  recordPackOpen(key, false);
+  if (earnedPackMasteryLevel(key) > masteryBefore) {
+    report.masteryGifts[key] = (report.masteryGifts[key] || 0) + 1;
+  }
+  G.weekStats.rolls += 1;
+  report.packs += 1;
+  const seed = rollRng.int(1, 2 ** 31 - 1);
+  const pennies = generateRoll(seed, effectiveWorkerUpgrades(worker), key);
+  const monkeyLuckChance = monkeyLuckMarkChance();
+  if (monkeyLuckChance > 0) {
+    const monkeyLuckRng = new SeededStream((seed >>> 0) ^ fnv1a("monkey-luck"));
+    for (const penny of pennies) {
+      if (monkeyLuckRng.random() < monkeyLuckChance)
+        addPennyMark(penny, randomBonusMark(monkeyLuckRng, penny));
+    }
+    balanceSmudgeRoll(pennies);
+  }
+  applyPrincessDollarAuto(pennies, seed);
+  for (const penny of pennies) {
+    const kept = collectWorkerPenny(penny, worker, batch);
+    report.opened += 1;
+    report.earned += kept.value;
+    report.red += kept.red;
+  }
+}
+
+function settleCrewBatch(batch) {
+  if (!batch.collected.length) return;
+  // Match repeated unshift ordering while settling the expensive
+  // collection-wide work once for the entire crew shift.
+  G.collection.unshift(...batch.collected.reverse());
+  trimCollection();
+  G.setCounts = collectionModel.applyDelta(G.setCounts, batch.setDeltas);
+  refreshAlbumCompletion(true);
+  checkPennypediaMilestones(false);
+  checkAchievements(true);
+}
+
+// Live crew: while the day clock runs, one monkey cracks one pool pack every
+// CREW_TICK_MIN_MS–CREW_TICK_MAX_MS. Workers take turns so the whole crew
+// shows up on the floor. Whatever energy is left still settles at closing.
+let crewTickRemainingMs = 0;
+let crewTickCursor = 0;
+function nextCrewTickDelay() {
+  return (
+    CREW_TICK_MIN_MS + Math.random() * (CREW_TICK_MAX_MS - CREW_TICK_MIN_MS)
+  );
+}
+
+function tickPennyCrew(elapsedMs) {
+  if (!G.crewUnlocked || !G.pennyWorkers.length) return null;
+  if (crewTickRemainingMs <= 0) crewTickRemainingMs = nextCrewTickDelay();
+  crewTickRemainingMs -= Math.max(0, Number(elapsedMs) || 0);
+  if (crewTickRemainingMs > 0) return null;
+  crewTickRemainingMs = nextCrewTickDelay();
+  balanceCrewEnergy();
+  const count = G.pennyWorkers.length;
+  for (let step = 0; step < count; step += 1) {
+    const index = (crewTickCursor + step) % count;
+    const worker = G.pennyWorkers[index];
+    if (!worker.enabled) continue;
+    const key = nextCrewPackKey(worker);
+    if (!key) continue;
+    crewTickCursor = (index + 1) % count;
+    const report = {
+      packs: 0,
+      opened: 0,
+      earned: 0,
+      red: 0,
+      masteryGifts: {},
+    };
+    const batch = { collected: [], setDeltas: [] };
+    G.stats = normalizeStats(G.stats);
+    G.pennypedia = normalizePennypedia(G.pennypedia);
+    crewCrackPack(worker, key, report, batch);
+    settleCrewBatch(batch);
+    const pk = PACKS[key] || PACKS.standard;
+    toast(
+      `${icon("tab-crew")} ${escapeHtml(worker.name)} cracked ${escapeHtml(pk.name)} for ${fmt$(report.earned)}${report.red ? ` · ${icon("redpenny2")} ${report.red}` : ""}${report.masteryGifts[key] ? " · MASTERY UP" : ""}`,
+      { html: true },
+    );
+    renderTopbar();
+    if (gsm.is("crew")) renderCrew();
+    if (gsm.is("open") && !G.openRoll) renderOpen();
+    if (gsm.is("counter")) paintCrackButton();
+    scheduleSave();
+    return { workerId: worker.id, key, report };
+  }
+  return null;
 }
 
 function recoverPennyWorkers() {
@@ -19320,7 +19388,7 @@ function renderCollection() {
         <div style="font-family:'Press Start 2P';font-size:0.5625rem;text-align:center;">${fmt$(p.value)}</div>
         <div style="font-family:'VT323';font-size:0.875rem;text-align:center;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(pennyMarkCount(p) ? markDisplayNames(p).join(" · ") : gradeName(p.grade))}</div>`;
     attachTilt(card, 16, 12);
-    showPennyFace(card.querySelector(".penny-circle"), p, 96);
+    showPennyFace(card.querySelector(".penny-circle"), pennyModel(p), 96);
     enablePennyDetail(card, () => showPennyDetail(p));
     grid.appendChild(card);
   }
@@ -19389,9 +19457,9 @@ function renderPackMasteryInto(root) {
 
 // Cards and the inspector use the same struck face as the toss. Keep the
 // original text fallback available to clients without the renderer.
-function showPennyFace(host, p, size) {
+function showPennyFace(host, model, size) {
   if (!window.PennyTable?.pennyFace) return false;
-  const face = window.PennyTable.pennyFace(pennyModel(p), size);
+  const face = window.PennyTable.pennyFace(model, size);
   face.setAttribute("aria-hidden", "true");
   host.classList.add("minted");
   host.replaceChildren(face);
@@ -19413,8 +19481,16 @@ function enablePennyDetail(target, open) {
 
 let pennyLoupe = null;
 function showPennyDetail(p, finds = [p]) {
-  if (!p || blockingModalIsOpen()) return;
+  if (p) showModelDetail(finds);
+}
+
+// Share one renderer and the same accessible close, turn and page controls
+// between marked pennies, desk charms and notes from the wallet.
+function showModelDetail(finds, index = 0, kind = "penny") {
+  if (!finds.length || blockingModalIsOpen()) return;
+  const isItem = kind !== "penny";
   const wrap = document.createElement("dialog");
+  wrap.dataset.model = kind;
   wrap.className = "modal-wrap penny-view";
   wrap.setAttribute("aria-labelledby", "pd-title");
   wrap.innerHTML = `
@@ -19435,9 +19511,9 @@ function showPennyDetail(p, finds = [p]) {
           ${
             finds.length > 1
               ? `<div class="penny-browse">
-            <button id="pd-prev" aria-label="${escapeHtml(t("penny.previous"))}">◀</button>
+            <button id="pd-prev" aria-label="${escapeHtml(isItem ? t("items.previous") : t("penny.previous"))}">◀</button>
             <output id="pd-index"></output>
-            <button id="pd-next" aria-label="${escapeHtml(t("penny.next"))}">▶</button>
+            <button id="pd-next" aria-label="${escapeHtml(isItem ? t("items.next") : t("penny.next"))}">▶</button>
           </div>`
               : ""
           }
@@ -19446,7 +19522,6 @@ function showPennyDetail(p, finds = [p]) {
     </section>`;
   const get = (selector) => wrap.querySelector(selector);
   const previous = document.activeElement;
-  let index = 0;
   function close() {
     wrap.close?.();
     wrap.remove();
@@ -19473,9 +19548,24 @@ function showPennyDetail(p, finds = [p]) {
     host.append(pennyLoupe.canvas);
     pennyLoupe.canvas.setAttribute("aria-describedby", "pd-hint");
     pennyLoupe.canvas.setAttribute("aria-label", t("penny.rotate"));
+    host.addEventListener("penny-zoom", (event) => {
+      for (const button of wrap.querySelectorAll("[data-zoom-mark]"))
+        button.setAttribute(
+          "aria-pressed",
+          String(button.dataset.zoomMark === event.detail),
+        );
+    });
   } else get("#pd-hint").hidden = true;
 
   function render() {
+    if (get("#pd-index"))
+      get("#pd-index").textContent = index + 1 + " / " + finds.length;
+    if (isItem) {
+      const item = finds[index];
+      renderItemDetail(item, get);
+      pennyLoupe?.showItem?.(item, rollSummaryReducedMotion());
+      return;
+    }
     const coin = finds[index];
     const model = pennyModel(coin);
     const rawMint = model.mint;
@@ -19497,16 +19587,33 @@ function showPennyDetail(p, finds = [p]) {
     );
     get("#pd-marks").innerHTML = `
       <div>${escapeHtml(t("penny.marks"))} ${marks.length ? `<b>×${factor.toFixed(2)}</b>` : ""}</div>
-      ${marks.length ? marks.map((mark) => `<strong>${escapeHtml(errorName(mark))}</strong>`).join("") : escapeHtml(t("error.None"))}`;
+      ${marks.length ? "" : escapeHtml(t("error.None"))}`;
+    for (const mark of marks) {
+      const label = document.createElement("strong");
+      label.textContent = errorName(mark);
+      if (!pennyLoupe?.zoom) {
+        get("#pd-marks").append(label);
+        continue;
+      }
+      const button = document.createElement("button");
+      button.dataset.zoomMark = mark.name;
+      button.setAttribute("aria-pressed", "false");
+      button.setAttribute(
+        "aria-label",
+        t("penny.zoom") + " · " + label.textContent,
+      );
+      button.innerHTML = pennyLensIcon();
+      button.prepend(label);
+      button.addEventListener("click", () => pennyLoupe.zoom(mark.name));
+      get("#pd-marks").append(button);
+    }
     get("#pd-facts").innerHTML = `
       <div>${escapeHtml(t("penny.grade"))} <b>${escapeHtml(gradeName(coin.grade))} ×${coin.grade.mult}</b></div>
       <small>${escapeHtml(gradeFlavor(coin.grade))}</small>
       <div>${escapeHtml(t("penny.auth"))} <b>${escapeHtml(authName(coin.authenticator))} ×${coin.authenticator.mult}</b></div>
       <div>${escapeHtml(t("penny.market"))} ×${coin.marketDemand.toFixed(2)} · ${escapeHtml(t("penny.rarity"))} ×${coin.rarityMod.toFixed(1)}</div>`;
-    if (get("#pd-index"))
-      get("#pd-index").textContent = index + 1 + " / " + finds.length;
     if (pennyLoupe) pennyLoupe.show(model, rollSummaryReducedMotion());
-    else if (!showPennyFace(host, coin, 320)) {
+    else if (!showPennyFace(host, model, 320)) {
       host.className = "penny-circle";
       host.textContent = title;
     }
@@ -19551,6 +19658,57 @@ let selectedPrinterPartId = "";
 // The inventory shows one fixed 3-across, 2-down page of cards at a time.
 const DOLLAR_PAGE_SIZE = 6;
 let dollarPage = 1;
+
+// Match the physical wallet to the six equipped slots, followed by spares.
+function deskDollars() {
+  if (!G.dollars.length) return [];
+  const byId = new Map(G.dollars.map((d) => [d.id, d]));
+  const inWallet = G.wallet.map((id) => byId.get(id)).filter(Boolean);
+  return inWallet.concat(G.dollars.filter((d) => !G.wallet.includes(d.id)));
+}
+
+function showItemDetail({ kind, type, id }) {
+  const charms = kind === "charm";
+  const list = charms
+    ? Object.keys(CHARM_DEFS)
+        .filter((key) => charmStacks(key) > 0)
+        .map((type) => ({ kind, type }))
+    : deskDollars().map(({ id, type, marks }) => ({ id, type, kind, marks }));
+  const position = list.findIndex((item) =>
+    charms ? item.type === type : item.id === id,
+  );
+  showModelDetail(list, Math.max(0, position), kind);
+}
+
+function renderItemDetail(item, get) {
+  const { type, kind, id, marks } = item;
+  const charm = kind === "charm";
+  const slot = G.wallet.indexOf(id);
+  get("#pd-title").textContent = charm ? charmName(type) : dollarName(type);
+  get("#pd-value").textContent = charm ? "×" + charmStacks(type) : "$1";
+  get("#pd-marks").textContent = charm ? charmDesc(type) : dollarDesc(type);
+  if (charm) {
+    get("#pd-facts").textContent = t("charm.owned") + " ×" + charmStacks(type);
+  } else {
+    const where =
+      slot < 0 ? t("items.inventory") : t("items.activeSlot", { n: slot + 1 });
+    get("#pd-facts").innerHTML =
+      `<b>${escapeHtml(where)} · ${escapeHtml(dollarRarity(type))}</b>
+      <q>${escapeHtml(dollarQuote(type))}</q>
+      <div class="item-marks">${itemMarkBadges(marks)}</div>`;
+  }
+}
+
+function addItemViewer(parent, kind) {
+  if (!tableView?.syncDesk || !window.PennyTable?.createLoupe) return;
+  const view = document.createElement("button");
+  view.className = "view-item";
+  view.type = "button";
+  view.setAttribute("aria-haspopup", "dialog");
+  view.innerHTML = pennyLensIcon() + escapeHtml(t("items.view3d"));
+  view.addEventListener("click", () => showItemDetail({ kind }));
+  parent.append(view);
+}
 
 function itemMarkBadges(marks) {
   const list = normalizeDollarMarks(marks);
@@ -19693,6 +19851,8 @@ function renderWalletInto(root) {
         }
       </section>`;
 
+  if (unlocked)
+    addItemViewer(root.querySelector(".wallet-panel header div"), "dollar");
   const finishEdit = () => {
     selectedDollarId = "";
     play("pop");
@@ -19932,6 +20092,8 @@ function renderCharmsInto(root) {
     })
     .join("");
   root.innerHTML = `<section class="charms-panel"><header class="items-panel-head pixel-border"><div><span>${escapeHtml(t("charm.gumballItems"))}</span><h2>${escapeHtml(t("items.charms"))}</h2><p>${escapeHtml(t("charm.blurb"))}</p></div><strong>${Object.values(G.charms).filter((count) => count > 0).length}/${Object.keys(CHARM_DEFS).length}</strong></header><div class="charm-grid">${cards}</div></section>`;
+  if (Object.values(G.charms).some((n) => n > 0))
+    addItemViewer(root.querySelector(".items-panel-head div"), "charm");
   root
     .querySelectorAll("[data-activate-charm]")
     .forEach((button) =>
@@ -20384,7 +20546,7 @@ function renderShop() {
         <div style="background:#1a0f08;color:#f4e4bc;padding:0.5rem 0.75rem;font-family:VT323,monospace;font-size:1.125rem;border:0.1875rem solid #000;">${icon("energy")} ${escapeHtml(t("shop.maxEnergy"))} <b>${currentEnergyMax()}${icon("energy")}</b></div>
         ${beddingRows}
       </div>`;
-  const gumball = gumballOdds();
+  const gumball = gumballOdds(G.gumballPity);
   const gumballHistory = normalizeGumballHistory(G.gumballHistory);
   const gumballLastResult = normalizeGumballHistory([G.gumballLastResult])[0];
   const gumballPanel = `
@@ -21065,36 +21227,21 @@ screensCtl.registerScreen("crew", {
 });
 
 let crewTab = "workers";
-let openWorkerPackMenu = 0;
 
 function renderCrew() {
   const scr = screensCtl.screens.crew;
   if (!scr || !scr.container) return;
   const body = scr.container.el.querySelector("#crew-body");
-  const packOptions = crewPackKeys();
-  const readyCount = G.pennyWorkers.filter((worker) => {
-    const pk = PACKS[worker.packKey] || PACKS.standard;
-    return (
-      worker.enabled &&
-      worker.budget >= workerPackCost(worker.packKey) &&
-      worker.energy >= packEnergyCost(worker.packKey)
-    );
-  }).length;
-  const totalBudget = G.pennyWorkers.reduce(
-    (sum, worker) => sum + worker.budget,
+  const poolCount = Object.values(G.packs).reduce(
+    (sum, count) => sum + Math.max(0, Number(count) || 0),
     0,
   );
+  const readyCount = G.pennyWorkers.filter(
+    (worker) => worker.enabled && nextCrewPackKey(worker),
+  ).length;
   const rows = G.pennyWorkers
     .map((worker) => {
-      if (!packOptions.includes(worker.packKey))
-        worker.packKey = packOptions[0] || "standard";
-      const pk = PACKS[worker.packKey] || PACKS.standard;
-      const cost = workerPackCost(worker.packKey);
-      const onePackShortfall = Math.max(0, cost - worker.budget);
-      const energy = packEnergyCost(worker.packKey);
-      const projection = projectedWorkerEconomy(worker);
-      const canWork =
-        worker.enabled && worker.budget >= cost && worker.energy >= energy;
+      const nextKey = worker.enabled ? nextCrewPackKey(worker) : "";
       const energyPct = Math.min(
         100,
         (worker.energy / workerMaxEnergy()) * 100,
@@ -21105,21 +21252,6 @@ function renderCrew() {
           worker.energy,
       );
       const xpPct = Math.min(100, ((worker.xp || 0) / 50) * 100);
-      const selectedPack = PACKS[worker.packKey] || PACKS.standard;
-      const packTiles = packOptions
-        .map((key) => {
-          const pack = PACKS[key];
-          const selected = worker.packKey === key;
-          return `
-          <button class="crew-pack-tile ${selected ? "selected" : ""}" data-worker-pack-pick="${worker.id}" data-pack="${key}" title="${escapeHtml(packDesc(key))}">
-            ${packMiniIcon(key)}
-            <span class="crew-pack-copy">
-              <b>${escapeHtml(packName(key))}</b>
-              <small>${fmt$(workerPackCost(key))} · ${packEnergyCost(key)}${icon("energy")}</small>
-            </span>
-          </button>`;
-        })
-        .join("");
       const specOptions = [
         `<option value="">${escapeHtml(t("crew.pickAt50"))}</option>`,
       ]
@@ -21132,20 +21264,23 @@ function renderCrew() {
         .join("");
       const status = !worker.enabled
         ? t("crew.paused")
-        : canWork
+        : nextKey
           ? t("crew.ready")
-          : worker.budget < cost
-            ? t("crew.needsBudget")
+          : poolCount <= 0
+            ? t("crew.noPacks")
             : t("crew.needsEnergy");
       const statusBg = !worker.enabled
         ? "#5a2a0f"
-        : canWork
+        : nextKey
           ? "var(--mint)"
           : "#ffb000";
       const spriteFrame = (worker.id + G.day) % 3;
       const monkeySprite = ["monkey", "monkey-penny", "monkey-roll"][
         spriteFrame
       ];
+      const nextPackLine = nextKey
+        ? `<div class="crew-next-pack">${packMiniIcon(nextKey)}<span>${escapeHtml(t("crew.nextPack", { pack: packName(nextKey) }))} · ${workerPackEnergy(nextKey)}${icon("energy")}</span></div>`
+        : "";
       return `
         <div class="crew-worker-card pixel-border">
           <div class="crew-worker-main">
@@ -21159,6 +21294,7 @@ function renderCrew() {
                 <span style="font-family:'Press Start 2P';font-size:0.5rem;background:${statusBg};color:#1a0f08;padding:0.25rem 0.375rem;border:0.125rem solid #000;">${escapeHtml(status)}</span>
               </div>
               <div style="font-family:'VT323';font-size:1rem;opacity:.82;margin-top:0.25rem;">${escapeHtml(worker.specialization ? t(`spec.${worker.specialization}.name`) : t("crew.noSpecialty"))} · ${escapeHtml(t("crew.metaLine", { packs: worker.packsOpened, pennies: worker.opened, earned: fmt$(worker.earned) }))}</div>
+              ${nextPackLine}
             </div>
             <div style="display:flex;gap:0.375rem;flex-wrap:wrap;">
               <button type="button" class="crew-action-btn ${worker.enabled ? "good" : "dark"}" data-worker-toggle="${worker.id}" aria-pressed="${worker.enabled ? "true" : "false"}">${escapeHtml(worker.enabled ? t("crew.on") : t("crew.off"))}</button>
@@ -21166,53 +21302,13 @@ function renderCrew() {
             </div>
           </div>
           <div class="crew-worker-grid">
-            <div class="crew-panel-block assignment">
-              <label class="pixel-field-label" for="worker-preset-${worker.id}">
-                <span>${escapeHtml(t("crew.assignment"))}</span>
-                <span class="pixel-select-wrap">
-                  <select class="pixel-select" id="worker-preset-${worker.id}" data-worker-preset="${worker.id}">
-                    ${Object.entries(WORKER_PRESETS)
-                      .map(
-                        ([key, preset]) =>
-                          `<option value="${key}" ${worker.preset === key ? "selected" : ""}>${escapeHtml(preset.name)} · ${escapeHtml(preset.tag)}</option>`,
-                      )
-                      .join("")}
-                  </select>
-                  <span class="pixel-select-arrow" aria-hidden="true">▼</span>
-                </span>
-              </label>
-              <div class="crew-pack-dropdown">
-                <button class="crew-pack-current" data-worker-pack-menu="${worker.id}">
-                  ${packMiniIcon(worker.packKey)}
-                  <span class="crew-pack-copy">
-                  <b>${escapeHtml(packName(worker.packKey))}</b>
-                  <small>${fmt$(cost)} · ${energy}${icon("energy")}</small>
-                  </span>
-                  <span class="crew-pack-arrow">${openWorkerPackMenu === worker.id ? "▲" : "▼"}</span>
-                </button>
-                ${openWorkerPackMenu === worker.id ? `<div class="crew-pack-menu">${packTiles}</div>` : ""}
-              </div>
-              <label class="pixel-field-label crew-specialization-field" for="worker-spec-${worker.id}">
-                <span>${escapeHtml(t("crew.specialization"))}</span>
-                <span class="pixel-select-wrap">
-                  <select class="pixel-select" id="worker-spec-${worker.id}" data-worker-spec="${worker.id}" ${worker.xp >= 50 || worker.specialization ? "" : "disabled"}>${specOptions}</select>
-                  <span class="pixel-select-arrow" aria-hidden="true">▼</span>
-                </span>
-              </label>
-            </div>
-            <div class="crew-panel-block">
-              <div style="font-family:'Press Start 2P';font-size:0.5rem;">${escapeHtml(t("crew.budget"))}</div>
-              <div style="font-family:'Press Start 2P';font-size:0.75rem;margin-top:0.375rem;">${fmt$(worker.budget)}</div>
-              <div style="font-family:'VT323';font-size:1rem;margin-top:0.25rem;">${escapeHtml(t("crew.nextPack", { cost: fmt$(cost) }))}</div>
-              <div style="font-family:'VT323';font-size:1rem;margin-top:.25rem;color:${projection.netPerPack >= 0 ? "#146b48" : "#a32b1d"};">Projected ${fmt$(projection.expectedPayout)} · ${projection.netPerPack >= 0 ? "+" : "−"}${fmt$(Math.abs(projection.netPerPack))} net · break-even ${projection.breakEvenPacks} pack${projection.breakEvenPacks === 1 ? "" : "s"}</div>
-            </div>
             <div class="crew-panel-block">
               <div style="display:flex;justify-content:space-between;gap:0.5rem;">
                 <span style="font-family:'Press Start 2P';font-size:0.5rem;">${escapeHtml(t("crew.energy"))}</span>
                 <span style="font-family:'Press Start 2P';font-size:0.5rem;">${worker.energy}/${workerMaxEnergy()}${icon("energy")}</span>
               </div>
-              <div style="height:0.75rem;background:#1a0f08;border:0.125rem solid #000;margin-top:0.375rem;"><div style="height:100%;width:${energyPct}%;background:${worker.energy < energy ? "#ff4444" : "var(--mint)"};"></div></div>
-              <div style="font-family:'VT323';font-size:1rem;margin-top:0.25rem;">${escapeHtml(t("crew.needs"))} ${energy}${icon("energy")} · ${escapeHtml(t("crew.nextBellRecovery", { energy: nextBellRecovery }))}${icon("energy")}</div>
+              <div style="height:0.75rem;background:#1a0f08;border:0.125rem solid #000;margin-top:0.375rem;"><div style="height:100%;width:${energyPct}%;background:${worker.enabled && !nextKey && poolCount > 0 ? "#ff4444" : "var(--mint)"};"></div></div>
+              <div style="font-family:'VT323';font-size:1rem;margin-top:0.25rem;">${escapeHtml(t("crew.nextBellRecovery", { energy: nextBellRecovery }))}${icon("energy")}</div>
             </div>
             <div class="crew-panel-block">
               <div style="display:flex;justify-content:space-between;gap:0.5rem;">
@@ -21222,14 +21318,15 @@ function renderCrew() {
               <div style="height:0.75rem;background:#1a0f08;border:0.125rem solid #000;margin-top:0.375rem;"><div style="height:100%;width:${xpPct}%;background:${worker.xp >= 50 ? "var(--mint)" : "var(--accent)"};"></div></div>
               <div style="font-family:'VT323';font-size:1rem;margin-top:0.25rem;">${escapeHtml(worker.specialization ? t("crew.specialized") : worker.xp >= 50 ? t("crew.readyToSpec") : t("crew.xpToSpec", { xp: 50 - (worker.xp || 0) }))}</div>
             </div>
-          </div>
-          <div class="crew-budget-row">
-            <span style="font-family:'Press Start 2P';font-size:0.5rem;opacity:.75;margin-right:0.25rem;">${escapeHtml(t("crew.budget"))}</span>
-            <button class="crew-action-btn good" data-worker-fund="${worker.id}" data-amount="${onePackShortfall}" ${onePackShortfall <= 0 || G.cash < onePackShortfall ? "disabled" : ""}>1 PACK +${fmt$(onePackShortfall)}</button>
-            <button class="crew-action-btn" data-worker-fund="${worker.id}" data-amount="50" ${G.cash < 50 ? "disabled" : ""}>+50¢</button>
-            <button class="crew-action-btn" data-worker-fund="${worker.id}" data-amount="500" ${G.cash < 500 ? "disabled" : ""}>+$5</button>
-            <button class="crew-action-btn warn" data-worker-reclaim="${worker.id}" ${worker.budget <= 0 ? "disabled" : ""}>${escapeHtml(t("crew.reclaim"))}</button>
-            <button class="crew-action-btn" data-worker-drink="${worker.id}" ${worker.budget < WORKER_DRINK_COST || worker.energy >= workerMaxEnergy() ? "disabled" : ""}>${escapeHtml(t("crew.drink"))} ${fmt$(WORKER_DRINK_COST)}</button>
+            <div class="crew-panel-block">
+              <label class="pixel-field-label crew-specialization-field" for="worker-spec-${worker.id}">
+                <span>${escapeHtml(t("crew.specialization"))}</span>
+                <span class="pixel-select-wrap">
+                  <select class="pixel-select" id="worker-spec-${worker.id}" data-worker-spec="${worker.id}" ${worker.xp >= 50 || worker.specialization ? "" : "disabled"}>${specOptions}</select>
+                  <span class="pixel-select-arrow" aria-hidden="true">▼</span>
+                </span>
+              </label>
+            </div>
           </div>
         </div>`;
     })
@@ -21294,8 +21391,8 @@ function renderCrew() {
           </div>
           <div class="crew-header-actions" style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
             <div class="chip">${icon("pipe")} ${G.pipes}</div>
+            <div class="chip">${icon("pack")} ${escapeHtml(t("crew.pool"))} ${poolCount}</div>
             <div class="chip">${escapeHtml(t("crew.ready"))} ${readyCount}/${G.pennyWorkers.length}</div>
-            <div class="chip">${escapeHtml(t("crew.budget"))} ${fmt$(totalBudget)}</div>
             <button class="crew-action-btn" id="crew-explain">${escapeHtml(t("crew.raymondExplains"))}</button>
             <button class="crew-action-btn big" id="crew-hire" ${G.pipes < WORKER_HIRE_PIPE_COST ? "disabled" : ""}>${escapeHtml(t("crew.hire"))} · ${icon("pipe")} ${WORKER_HIRE_PIPE_COST}</button>
           </div>
@@ -21319,14 +21416,6 @@ function renderCrew() {
     explain.addEventListener("click", () =>
       showCrewUnlockCutscene(() => refreshAll()),
     );
-  body.querySelectorAll("[data-worker-pack-menu]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const id = Number(b.dataset.workerPackMenu);
-      openWorkerPackMenu = openWorkerPackMenu === id ? 0 : id;
-      play("pop");
-      renderCrew();
-    }),
-  );
   body
     .querySelectorAll("[data-worker-toggle]")
     .forEach((b) =>
@@ -21341,45 +21430,11 @@ function renderCrew() {
         renamePennyWorker(Number(b.dataset.workerRename)),
       ),
     );
-  body.querySelectorAll("[data-worker-pack-pick]").forEach((b) =>
-    b.addEventListener("click", () => {
-      openWorkerPackMenu = 0;
-      setWorkerPack(Number(b.dataset.workerPackPick), b.dataset.pack);
-    }),
-  );
   body
     .querySelectorAll("[data-worker-spec]")
     .forEach((sel) =>
       sel.addEventListener("change", () =>
         setWorkerSpec(Number(sel.dataset.workerSpec), sel.value),
-      ),
-    );
-  body
-    .querySelectorAll("[data-worker-preset]")
-    .forEach((sel) =>
-      sel.addEventListener("change", () =>
-        setWorkerPreset(Number(sel.dataset.workerPreset), sel.value),
-      ),
-    );
-  body
-    .querySelectorAll("[data-worker-fund]")
-    .forEach((b) =>
-      b.addEventListener("click", () =>
-        fundPennyWorker(Number(b.dataset.workerFund), Number(b.dataset.amount)),
-      ),
-    );
-  body
-    .querySelectorAll("[data-worker-reclaim]")
-    .forEach((b) =>
-      b.addEventListener("click", () =>
-        reclaimWorkerBudget(Number(b.dataset.workerReclaim)),
-      ),
-    );
-  body
-    .querySelectorAll("[data-worker-drink]")
-    .forEach((b) =>
-      b.addEventListener("click", () =>
-        buyWorkerDrink(Number(b.dataset.workerDrink)),
       ),
     );
   const bf = body.querySelector("[data-buy-factory]");
@@ -21406,19 +21461,17 @@ function hirePennyWorker() {
     id,
     name: `Penny Monkey ${id}`,
     enabled: true,
-    packKey: "standard",
-    budget: 0,
+    lastPack: "",
     energy: workerMaxEnergy(),
     earned: 0,
     opened: 0,
     packsOpened: 0,
     xp: 0,
     specialization: "",
-    preset: "safe",
   });
   play("buy");
   moneyBurst();
-  toast("Crew hired. Give them a budget before day end.");
+  toast("Crew hired. At day end they crack packs from your pool until tired.");
   grantBeerBoyDrink();
   scheduleSave();
   refreshAll();
@@ -21491,41 +21544,6 @@ function togglePennyWorker(id) {
   refreshAll();
 }
 
-function setWorkerPack(id, packKey) {
-  const worker = findPennyWorker(id);
-  if (!worker) return;
-  if (
-    !PACKS[packKey] ||
-    packCurrency(packKey) !== "cash" ||
-    !packUnlocked(packKey)
-  )
-    return;
-  worker.packKey = packKey;
-  play("pop");
-  scheduleSave();
-  renderCrew();
-}
-
-function setWorkerPreset(id, presetKey) {
-  const worker = findPennyWorker(id);
-  const preset = WORKER_PRESETS[presetKey];
-  if (!worker || !preset) return;
-  worker.preset = presetKey;
-  const preferred = preset.packKey;
-  if (
-    PACKS[preferred] &&
-    packCurrency(preferred) === "cash" &&
-    packUnlocked(preferred)
-  )
-    worker.packKey = preferred;
-  play("pop");
-  toast(
-    `${worker.name}: ${preset.name} preset. ${projectedWorkerEconomy(worker).expectedPayout}¢ projected per pack.`,
-  );
-  scheduleSave();
-  refreshAll();
-}
-
 function setWorkerSpec(id, specKey) {
   const worker = findPennyWorker(id);
   if (!worker) return;
@@ -21538,40 +21556,6 @@ function setWorkerSpec(id, specKey) {
       ? `${worker.name} is now a ${WORKER_SPECS[worker.specialization].name}.`
       : `${worker.name} forgot their specialty.`,
   );
-  scheduleSave();
-  renderCrew();
-}
-
-function fundPennyWorker(id, amount) {
-  const worker = findPennyWorker(id);
-  if (!worker) return;
-  const cents = Math.max(0, Math.floor(Number(amount) || 0));
-  if (cents <= 0 || G.cash < cents) return;
-  G.cash -= cents;
-  worker.budget += cents;
-  play("cash");
-  scheduleSave();
-  refreshAll();
-}
-
-function reclaimWorkerBudget(id) {
-  const worker = findPennyWorker(id);
-  if (!worker || worker.budget <= 0) return;
-  G.cash += worker.budget;
-  worker.budget = 0;
-  play("cash");
-  scheduleSave();
-  refreshAll();
-}
-
-function buyWorkerDrink(id) {
-  const worker = findPennyWorker(id);
-  if (!worker) return;
-  const maxEnergy = workerMaxEnergy();
-  if (worker.budget < WORKER_DRINK_COST || worker.energy >= maxEnergy) return;
-  worker.budget -= WORKER_DRINK_COST;
-  worker.energy = Math.min(maxEnergy, worker.energy + WORKER_DRINK_ENERGY);
-  play("buy");
   scheduleSave();
   renderCrew();
 }
@@ -23325,8 +23309,8 @@ const CREW_UNLOCK_CUTSCENE = [
   "You understand the spread now: bank pennies at face value, copper sold into a market that forgot how to calm down.",
   "The table is too small. Bank rolls stay our bread and butter, but a real copper operation needs pipes, old fittings, whatever the walls are hiding.",
   "Bring me copper pipes. Pipes hire assistants. Assistants mean more rolls opened before the market cools off.",
-  "Each assistant gets a name, a bank-roll assignment, a budget, and an energy bar. You fund them, they buy packs, they open them at day end.",
-  "If they run out of budget, they stop. If they run out of energy, they stop. Buy them drinks or let them sleep it off.",
+  "Each assistant gets a name and an energy bar. At day end they crack packs you already own until they run out of energy.",
+  "No packs left, they stop. No energy left, they sleep it off and come back tomorrow.",
   `I am giving you ${CREW_UNLOCK_PIPE_GRANT} pipes to start. Open CREW on your phone and build me a copper operation.`,
 ];
 
@@ -23397,6 +23381,8 @@ let tableResult = null;
 let lastReceipt = null;
 let phone = null;
 let phoneFromMenu = false;
+let fieldControls = null;
+let deskSyncIn = 0;
 const fieldStates = new Set(["counter", "open"]);
 const phoneApps = new Map([
   ...TABS.filter(({ state }) => state !== "counter").map(({ state, key }) => [
@@ -23443,8 +23429,12 @@ function initFirstPerson() {
   const sourceCanvas = document.getElementById("table-view");
   try {
     tableView =
-      window.PennyTable?.createTable(sourceCanvas, KE, PACK_OPEN_MS / 1000) ||
-      null;
+      window.PennyTable?.createTable(
+        sourceCanvas,
+        KE,
+        PACK_OPEN_MS / 1000,
+        GUMBALL_COST_MP,
+      ) || null;
   } catch (error) {
     console.warn(
       "Unable to initialize 3D rendering. Using the illustrated table.",
@@ -23453,27 +23443,264 @@ function initFirstPerson() {
   }
   if (!tableView) return;
   const canvas = tableView.canvas || sourceCanvas;
+  if (tableView.mode) setupFieldControls();
 
   // Let the browser track one finger or mouse from press through release.
-  // A drag looks around, a stationary primary press cracks the held pack.
+  // A drag looks around. A tap interacts with the object under the pointer.
+  let lookPointer = null;
   canvas.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0 || !tableInputActive()) return;
+    if (event.button !== 0 || !tableInputActive() || lookPointer !== null)
+      return;
+    lookPointer = event.pointerId;
     canvas.setPointerCapture(event.pointerId);
     tableView.beginPointer(event.clientX, event.clientY);
   });
   canvas.addEventListener("pointermove", (event) => {
     if (canvas.hasPointerCapture(event.pointerId))
       tableView.movePointer(event.clientX, event.clientY);
+    else if (event.pointerType === "mouse" && tableInputActive()) {
+      const hit = tableView.targetAt?.(event.clientX, event.clientY);
+      canvas.classList.toggle("aiming", !!hit && hit !== "crack");
+    }
   });
   canvas.addEventListener("pointerup", (event) => {
     if (!canvas.hasPointerCapture(event.pointerId)) return;
     tableView.movePointer(event.clientX, event.clientY);
-    if (tableView.endPointer() && tableInputActive())
-      pressTableButton("btn-crack");
+    if (!tableView.endPointer() || !tableInputActive()) return;
+    const hit = tableView.targetAt
+      ? tableView.targetAt(event.clientX, event.clientY)
+      : "crack";
+    if (hit === "chair") changeSeat();
+    else if (hit === "machine") useMachine();
+    else if (hit === "raymond") tableView.provoke();
+    else if (hit?.kind) showItemDetail(hit);
+    else if (hit === "crew" && G.crewUnlocked)
+      tabrow.querySelector('[data-tab="crew"]')?.click();
+    else if (hit === "crack" && atChair()) pressTableButton("btn-crack");
   });
-  canvas.addEventListener("lostpointercapture", () => tableView.endPointer());
+  canvas.addEventListener("lostpointercapture", () => {
+    tableView.endPointer();
+    lookPointer = null;
+  });
   addEventListener("blur", () => tableView.reset());
   addEventListener("keyup", (event) => tableView.key(event.code, false));
+}
+
+function atChair() {
+  return !tableView?.mode || tableView.mode() === "seated";
+}
+
+function changeSeat() {
+  if (!tableInputActive() || !tableView?.toggleSeat) return;
+  if (
+    !["walking", "seated", "approaching", "machine"].includes(tableView.mode())
+  )
+    return;
+  clearTableResult();
+  tableView.toggleSeat();
+  play("chair");
+  syncFieldControls();
+}
+
+function useMachine() {
+  if (!tableInputActive() || !tableView?.machine) return;
+  if (tableView.mode() === "walking") {
+    tableView.approachMachine();
+    play("pop");
+    syncFieldControls();
+    return;
+  }
+  if (
+    tableView.mode() !== "machine" ||
+    tableView.machine.busy ||
+    gumballRollPending
+  )
+    return;
+  const result = rollGumball(undefined, true);
+  if (!result) {
+    play("thud");
+    return;
+  }
+  play("stamp");
+  tableView.machine.start(result);
+  syncFieldControls();
+}
+
+function leaveMachine() {
+  if (!tableInputActive()) return;
+  tableView.leaveMachine();
+  syncFieldControls();
+}
+
+function syncMachineControls(mode) {
+  const { machine, go, exit, roll, status } = fieldControls;
+  const atMachine = mode === "machine";
+  const busy = tableView.machine?.busy || gumballRollPending;
+  const result = tableView.machine?.result;
+  const ready = G.packMasteryPoints >= GUMBALL_COST_MP;
+  const version = [
+    mode,
+    G.settings.language,
+    ready,
+    busy,
+    G.gumballRolls,
+    !!result,
+    G.gumballPity,
+    G.dollarTree?.makeItRain,
+  ].join("|");
+  if (fieldControls.machineVersion === version) return;
+  fieldControls.machineVersion = version;
+  machine.hidden = !atMachine && mode !== "approaching";
+  go.hidden = mode !== "walking" || !tableView.machine;
+  fieldControls.button.hidden = !machine.hidden;
+  go.querySelector("span").textContent = t("gumball.machine");
+  go.title = t("gumball.machine") + " (E)";
+  go.setAttribute("aria-label", t("gumball.machine"));
+  exit.title = t("gumball.leave");
+  exit.setAttribute("aria-label", exit.title);
+  roll.parentElement.hidden = !atMachine;
+  if (!atMachine) return;
+  roll.disabled = busy || !ready;
+  roll.setAttribute("aria-busy", String(busy));
+  roll.querySelector("span").textContent =
+    t("gumball.roll") + " · " + GUMBALL_COST_MP + " MP";
+  const odds = gumballOdds(G.gumballPity);
+  const terms = [
+    ["item", "charmItem"],
+    ["bundle", "title.bundle"],
+    ["dollar", "dollar"],
+    ["nothing", "nothing"],
+  ];
+  const chances = terms
+    .map(
+      ([outcome, key]) =>
+        Math.round(odds[outcome] * 100) + "% " + t("gumball." + key),
+    )
+    .join(" · ");
+  roll.title = chances;
+  status.textContent = "";
+  if (result) {
+    const title = document.createElement("strong");
+    title.textContent = result.label;
+    status.append(title);
+    if (result.outcome !== "nothing") {
+      const effect = document.createElement("span");
+      effect.textContent = gumballResultEffect(result);
+      status.append(effect);
+    }
+  } else if (!busy) {
+    status.textContent = ready ? chances : t("gumball.need");
+  }
+  status.hidden = busy && !result;
+}
+
+function setupFieldControls() {
+  const root = document.getElementById("field-controls");
+  const button = root.querySelector("#chair-control");
+  const pad = root.querySelector("#walk-pad");
+  const thumb = pad.firstElementChild;
+  fieldControls = {
+    root,
+    button,
+    label: button.querySelector("span"),
+    tip: root.querySelector("#walk-tip"),
+    pad,
+    thumb,
+  };
+  Object.assign(fieldControls, {
+    go: root.querySelector("#machine-go"),
+    machine: root.querySelector("#machine-controls"),
+    exit: root.querySelector("#machine-exit"),
+    roll: root.querySelector("#machine-roll"),
+    status: root.querySelector("#machine-status"),
+  });
+  fieldControls.go.addEventListener("click", useMachine);
+  fieldControls.roll.addEventListener("click", useMachine);
+  fieldControls.exit.addEventListener("click", leaveMachine);
+  button.addEventListener("click", changeSeat);
+  root.classList.toggle("touch", navigator.maxTouchPoints > 0);
+  let pointer = null;
+  function steer(event) {
+    if (
+      pointer !== event.pointerId ||
+      !tableInputActive() ||
+      tableView.mode() !== "walking"
+    )
+      return;
+    const rect = pad.getBoundingClientRect();
+    const dx = event.clientX - rect.left - rect.width / 2;
+    const dy = event.clientY - rect.top - rect.height / 2;
+    const r = Math.max(1, rect.width * 0.325);
+    const div = Math.max(r, Math.hypot(dx, dy));
+    thumb.style.transform = `translate(${(dx * r) / div}px,${(dy * r) / div}px)`;
+    tableView.setStick(dx / div, dy / div);
+  }
+  pad.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || pointer !== null) return;
+    pointer = event.pointerId;
+    pad.setPointerCapture(pointer);
+    steer(event);
+  });
+  pad.addEventListener("pointermove", steer);
+  function release() {
+    thumb.style.transform = "";
+    pointer = null;
+    tableView.setStick(0, 0);
+  }
+  pad.addEventListener("lostpointercapture", release);
+  addEventListener("blur", release);
+}
+
+function syncFieldControls(marker = null) {
+  if (!fieldControls) return;
+  const mode = tableView.mode();
+  const { root, button, tip } = fieldControls;
+  const walking = mode === "walking";
+  const visible =
+    tableInputActive() &&
+    (walking ||
+      mode === "seated" ||
+      mode === "machine" ||
+      mode === "approaching");
+  if (document.body.dataset.posture !== mode) {
+    document.body.dataset.posture = mode;
+    if (mode !== "seated") clearTableResult();
+  }
+  if (root.hidden === visible) root.hidden = !visible;
+  if (!visible) return;
+  syncMachineControls(mode);
+  if (
+    fieldControls.posture !== mode ||
+    fieldControls.language !== G.settings.language
+  ) {
+    fieldControls.posture = mode;
+    fieldControls.language = G.settings.language;
+    const label = walking ? t("hud.sit") : t("hud.stand");
+    fieldControls.label.textContent = label;
+    button.title = label + " (F)";
+    tip.textContent = t(
+      root.classList.contains("touch") ? "hud.walkTouch" : "hud.walk",
+    );
+  }
+  // Dock the shortcut when projecting it onto the seat would crowd the
+  // phone, movement stick, or top bar on a narrow display.
+  const onChair = !!(
+    walking &&
+    marker?.visible &&
+    Math.min(marker.x, 1 - marker.x) * innerWidth >= 62 &&
+    marker.y * innerHeight >
+      (innerWidth <= 700 && innerHeight > 480 ? 126 : 81) &&
+    ((1 - marker.y) * innerHeight > 157 ||
+      Math.min(marker.x, 1 - marker.x) * innerWidth >= 186)
+  );
+  if (onChair) {
+    button.style.left = (marker.x * 100).toFixed(2) + "%";
+    button.style.top = (marker.y * 100).toFixed(2) + "%";
+  } else if (button.classList.contains("at-chair")) {
+    button.style.removeProperty("left");
+    button.style.removeProperty("top");
+  }
+  button.classList.toggle("at-chair", onChair);
 }
 
 // Desktop and touch use the same compact sub-navigation inside the handset.
@@ -23514,6 +23741,7 @@ function updatePhoneBadge() {
   trigger.title = label + " (P)";
 }
 function setPhone(mode) {
+  deskSyncIn = 0;
   const trigger = document.getElementById("btn-phone");
   trigger.setAttribute("aria-expanded", String(!!mode));
   phone.hidden = !mode;
@@ -23564,6 +23792,7 @@ function syncFirstPerson(from, to) {
     setPhone("");
   }
   refreshPhoneLabels();
+  syncFieldControls();
 }
 
 function refreshPhoneLabels() {
@@ -23670,7 +23899,17 @@ function handleFieldKey(event) {
     togglePhone();
   else if (event.code === "Escape" && phoneVisible()) phoneBack();
   else if (!tableInputActive()) return false;
-  else if (event.code === "KeyQ") pressTableButton("pack-prev");
+  else if (event.code === "KeyF" && tableView?.mode) changeSeat();
+  else if (
+    event.code === "Escape" &&
+    ["approaching", "machine"].includes(tableView?.mode?.())
+  )
+    leaveMachine();
+  else if (event.code === "KeyE" && tableView?.machine && !atChair())
+    useMachine();
+  else if (!atChair()) {
+    if (!tableView?.key(event.code, true)) return false;
+  } else if (event.code === "KeyQ") pressTableButton("pack-prev");
   else if (event.code === "KeyE") pressTableButton("pack-next");
   else if (event.code === "KeyB") pressTableButton("btn-buy-pack");
   else if (event.target.tagName === "SELECT") return false;
@@ -23732,6 +23971,11 @@ function resetTable() {
   if (phone)
     phone.querySelector("#phone-contracts").removeAttribute("data-ready");
 }
+function pennyLensIcon() {
+  return `<svg viewBox="0 0 20 20" width="18" height="18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" aria-hidden="true">
+    <circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5M5.5 8h5"/><path class="lens-plus" d="M8 5.5v5"/>
+  </svg>`;
+}
 function renderReceipt() {
   const { total, count, errors, mp, finds } = lastReceipt;
   lastReceipt.language = G.settings.language;
@@ -23753,9 +23997,7 @@ function renderReceipt() {
       const label = names.join(" · ");
       button.title = label;
       button.innerHTML =
-        `<svg viewBox="0 0 20 20" width="17" height="17" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none" aria-hidden="true">
-        <circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5M5 8q0-2 2-3"/>
-      </svg>` +
+        pennyLensIcon() +
         escapeHtml(names[0]) +
         (names.length > 1 ? " +" + (names.length - 1) : "") +
         " ›";
@@ -23778,6 +24020,47 @@ function showTableResult({ total, count, errors, mp, pennies }, batch = false) {
   document.getElementById("roll-result").hidden = !!tableResult.delay;
 }
 
+// Read the same pool and worker costs as the Crew app. Rendering never
+// spends energy, opens a pack, generates a roll or writes to a worker.
+function tableInventory() {
+  const nextByEnergy = new Map();
+  const pack = (key) =>
+    key && PACKS[key]
+      ? {
+          color: PACK_SPRITES[key]?.paper || PACKS[key].colors[0],
+          size: PACKS[key].size,
+        }
+      : null;
+  const workers = G.crewUnlocked
+    ? G.pennyWorkers.map((w) => {
+        if (w.enabled && !nextByEnergy.has(w.energy))
+          nextByEnergy.set(w.energy, pack(nextCrewPackKey(w)));
+        return {
+          id: w.id,
+          enabled: w.enabled,
+          tired: w.energy <= 0,
+          job: w.specialization,
+          packs: w.packsOpened,
+          next: w.enabled ? nextByEnergy.get(w.energy) : null,
+          last: pack(w.lastPack),
+        };
+      })
+    : [];
+  const types = Object.keys(CHARM_DEFS).filter((key) => charmStacks(key) > 0);
+  const dollars = deskDollars();
+  const count = Math.min(
+    dollars.length,
+    Math.max(1, G.wallet.filter(Boolean).length),
+  );
+  const note = (d) => ({ kind: "dollar", type: d.type, id: d.id });
+  return {
+    workers,
+    types,
+    bills: dollars.slice(0, count).map(note),
+    extra: dollars[count] ? note(dollars[count]) : null,
+  };
+}
+
 function updateFirstPerson(elapsed) {
   if (
     !tableView ||
@@ -23790,7 +24073,14 @@ function updateFirstPerson(elapsed) {
   const pk = PACKS[key] || PACKS.standard;
   const powered = !roll && redButtonUnlocked();
   const atIntro = gsm.is("intro");
-  tableView.frame(elapsed / 1000, {
+  if (tableView.syncDesk && document.body.classList.contains("field")) {
+    deskSyncIn -= elapsed;
+    if (deskSyncIn <= 0) {
+      tableView.syncDesk(tableInventory());
+      deskSyncIn = 125;
+    }
+  }
+  const marker = tableView.frame(elapsed / 1000, {
     pack: {
       key,
       size: pk.size,
@@ -23811,7 +24101,13 @@ function updateFirstPerson(elapsed) {
     reduceMotion: rollSummaryReducedMotion(),
     phoneOpen: phoneVisible(),
     blocked: blockingModalIsOpen(),
+    urgent:
+      fieldStates.has(gsm.getState()) &&
+      (G.dayRemainingMs < 5500 || G.day === 7) &&
+      G.cash - G.debt < weeklyRent(),
+    sound: play,
   });
+  syncFieldControls(marker);
   if (tableResult) {
     tableResult.remaining -= elapsed;
     tableResult.delay -= elapsed;
@@ -24336,6 +24632,7 @@ function updateDayClock(elapsedMs) {
   if (!active || blockingModalIsOpen() || phoneVisible()) return;
   const before = Math.ceil(G.dayRemainingMs / 1000);
   G.dayRemainingMs = Math.max(0, G.dayRemainingMs - elapsedMs);
+  tickPennyCrew(elapsedMs);
   const seconds = Math.ceil(G.dayRemainingMs / 1000);
   if (before !== seconds) {
     paintDayClock();
@@ -26136,7 +26433,12 @@ addEventListener("keydown", (e) => {
     }
   });
 
-  if (!loadSave()) G.settings.language = preferredLocale();
+  const demoState = new URLSearchParams(location.search).get("demo");
+  // Keep the deck preview independent of a nearly expired clock, a loss,
+  // an unfinished roll, or items in the player's real wallet.
+  const previewDesk = demoState === "desk";
+  if (previewDesk) saveDisabled = true;
+  if (!loadSave({ settingsOnly: previewDesk })) G.settings.language = preferredLocale();
   G.prestige = normalizePrestige(G.prestige);
   G.albums = normalizeAlbums(G.albums);
   G.pennypedia = normalizePennypedia(G.pennypedia);
@@ -26178,14 +26480,25 @@ addEventListener("keydown", (e) => {
     pwa: (new URLSearchParams(location.search).get("source") === "pwa") || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches),
   });
 
-  // Dev/demo hook: index.html?demo=counter|open|collection|shop|market|debt
+  // Dev/demo hook: index.html?demo=counter|desk|open|collection|shop|market|debt
   // jumps straight to a state with sample data. Never touches your save.
-  const demoState = new URLSearchParams(location.search).get("demo");
-  if (demoState && (STATES.includes(demoState) || demoState === "reveal")) {
+  if (demoState && (STATES.includes(demoState) || demoState === "reveal" || previewDesk)) {
     saveDisabled = true;
     tw.close();
     G.cash = 2000; G.packs.standard = 3;
     if (demoState === "counter") { G.packs.kozdra = 1; selPack = "kozdra"; }
+    if (previewDesk) {
+      selPack = "kozdra";
+      G.packMasteryPoints = 35;
+      G.packs.kozdra = 20;
+      G.crewUnlocked = true;
+      G.pennyWorkers = normalizePennyWorkers(["sorter","historian","scrapper","red"].map(specialization => ({specialization, xp: 50})));
+      G.nextWorkerId = nextWorkerIdFrom(G.pennyWorkers);
+      G.pipes = 12;
+      crewTickRemainingMs = 3200;
+      for (const key of ["energyCharm","bananaCharm","snowCharm","packPrincessCharm","magnetCharm","masteryCharm"]) grantCharm(key);
+      for (const key of ["treeDollar","princess","allWork","redDollar"]) grantDollar(key, []);
+    }
     if (demoState === "crew") { G.crewUnlocked = true; G.pipes = 12; }
     if (demoState === "collection" || demoState === "market") {
       for (const p of generateRoll(424242, G.upgrades).slice(0, 12)) collectPenny(p);
@@ -26198,7 +26511,7 @@ addEventListener("keydown", (e) => {
       revealPenny(0);
       renderOpen();
     } else {
-      gsm.setState(demoState);
+      gsm.setState(previewDesk ? "counter" : demoState);
       if (demoState === "intro") startIntro();
     }
     // tw.close() may have already landed on "counter" with pre-demo values;
@@ -26257,8 +26570,8 @@ addEventListener("keydown", (e) => {
       // week / debt / economy actions
       endWeek, payDebtWithCash, bailOut, bailOutCost, buyDrink, buyUpgrade, buyRedPackDailyAccess,
       baseMarkChance, packBuySizes, redButtonPlan, crackStoredPacks,
-      collectPenny, buyPack, crackRoll, openPackBatch, processPennyCrew, copperGodOpen, contractSettlementReward, recordPennypedia,
-      WORKER_PRESETS, effectiveWorkerUpgrades, projectedWorkerEconomy,
+      collectPenny, buyPack, crackRoll, openPackBatch, processPennyCrew, tickPennyCrew, CREW_TICK_MIN_MS, CREW_TICK_MAX_MS, copperGodOpen, contractSettlementReward, recordPennypedia,
+      effectiveWorkerUpgrades, nextCrewPackKey, workerMaxEnergy,
       pushHype, publishPressRelease, hireIrFirm, buyTrumpLie, pressReleaseCost,
       HYPE_HISTORY_LEN, HYPE_TICK_MS, HYPE_BASELINE, normalizeHypeSamples, hypeChartGeometry, hypeAgoLabel, renderMarket,
       LEADERBOARD_TOP_HOLD_SECONDS, LEADERBOARD_POLL_MS, recordLeaderboardStanding, pollLeaderboardStanding,
@@ -26267,7 +26580,7 @@ addEventListener("keydown", (e) => {
       showRaymondDuel, raymondDuelPackKeys, makeRaymondDuelTable, showCopperDraft, showModifierDraft,
       showTutorial, showCrewUnlockCutscene, dismissTutorialForProgression,
       buyPackMasteryUpgrade, masteryUpgradeCost, packSaveChance, trainSelectedPack, checkAchievements,
-      packEnergyCost, workerPackCost, packUnlockWeek, packLockLabel, printerCost, printerTuneCost, printerPenniesPerPrinter, printerPenniesPerDay, factoryCost, factoryUpgradeCost, factoryDailyIncome, mineCost, mineUpgradeCost, mineDailyPipes, processPackMasteryDaily, recordPackOpen, packMasteryUpgradeLevel, masteryItemBonus, gainMasteryPoints,
+      packEnergyCost, workerPackEnergy, packUnlockWeek, packLockLabel, printerCost, printerTuneCost, printerPenniesPerPrinter, printerPenniesPerDay, factoryCost, factoryUpgradeCost, factoryDailyIncome, mineCost, mineUpgradeCost, mineDailyPipes, processPackMasteryDaily, recordPackOpen, packMasteryUpgradeLevel, masteryItemBonus, gainMasteryPoints,
       PACK_MASTERY_UPGRADES,
       grantCharm, activateCharm, pendingCharmEffect, applyPendingCharmToManualRoll, grantDollar, createDollar, placeDollarInWallet, removeDollarFromWallet, dollarGumballRarityForRoll, nextDollarType,
       grantPrinterPart, rollPrinterPart, tryFindPrinterPart, printerPartFindChance, placePrinterPart, removePrinterPartFromRig, scrapPrinterPart, craftCommonPrinterPart,

@@ -27,6 +27,57 @@ let selectedPrinterPartId = "";
 const DOLLAR_PAGE_SIZE = 6;
 let dollarPage = 1;
 
+// Match the physical wallet to the six equipped slots, followed by spares.
+function deskDollars() {
+  if (!G.dollars.length) return [];
+  const byId = new Map(G.dollars.map((d) => [d.id, d]));
+  const inWallet = G.wallet.map((id) => byId.get(id)).filter(Boolean);
+  return inWallet.concat(G.dollars.filter((d) => !G.wallet.includes(d.id)));
+}
+
+function showItemDetail({ kind, type, id }) {
+  const charms = kind === "charm";
+  const list = charms
+    ? Object.keys(CHARM_DEFS)
+        .filter((key) => charmStacks(key) > 0)
+        .map((type) => ({ kind, type }))
+    : deskDollars().map(({ id, type, marks }) => ({ id, type, kind, marks }));
+  const position = list.findIndex((item) =>
+    charms ? item.type === type : item.id === id,
+  );
+  showModelDetail(list, Math.max(0, position), kind);
+}
+
+function renderItemDetail(item, get) {
+  const { type, kind, id, marks } = item;
+  const charm = kind === "charm";
+  const slot = G.wallet.indexOf(id);
+  get("#pd-title").textContent = charm ? charmName(type) : dollarName(type);
+  get("#pd-value").textContent = charm ? "×" + charmStacks(type) : "$1";
+  get("#pd-marks").textContent = charm ? charmDesc(type) : dollarDesc(type);
+  if (charm) {
+    get("#pd-facts").textContent = t("charm.owned") + " ×" + charmStacks(type);
+  } else {
+    const where =
+      slot < 0 ? t("items.inventory") : t("items.activeSlot", { n: slot + 1 });
+    get("#pd-facts").innerHTML =
+      `<b>${escapeHtml(where)} · ${escapeHtml(dollarRarity(type))}</b>
+      <q>${escapeHtml(dollarQuote(type))}</q>
+      <div class="item-marks">${itemMarkBadges(marks)}</div>`;
+  }
+}
+
+function addItemViewer(parent, kind) {
+  if (!tableView?.syncDesk || !window.PennyTable?.createLoupe) return;
+  const view = document.createElement("button");
+  view.className = "view-item";
+  view.type = "button";
+  view.setAttribute("aria-haspopup", "dialog");
+  view.innerHTML = pennyLensIcon() + escapeHtml(t("items.view3d"));
+  view.addEventListener("click", () => showItemDetail({ kind }));
+  parent.append(view);
+}
+
 function itemMarkBadges(marks) {
   const list = normalizeDollarMarks(marks);
   return list.length
@@ -168,6 +219,8 @@ function renderWalletInto(root) {
         }
       </section>`;
 
+  if (unlocked)
+    addItemViewer(root.querySelector(".wallet-panel header div"), "dollar");
   const finishEdit = () => {
     selectedDollarId = "";
     play("pop");
@@ -407,6 +460,8 @@ function renderCharmsInto(root) {
     })
     .join("");
   root.innerHTML = `<section class="charms-panel"><header class="items-panel-head pixel-border"><div><span>${escapeHtml(t("charm.gumballItems"))}</span><h2>${escapeHtml(t("items.charms"))}</h2><p>${escapeHtml(t("charm.blurb"))}</p></div><strong>${Object.values(G.charms).filter((count) => count > 0).length}/${Object.keys(CHARM_DEFS).length}</strong></header><div class="charm-grid">${cards}</div></section>`;
+  if (Object.values(G.charms).some((n) => n > 0))
+    addItemViewer(root.querySelector(".items-panel-head div"), "charm");
   root
     .querySelectorAll("[data-activate-charm]")
     .forEach((button) =>

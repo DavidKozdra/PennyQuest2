@@ -183,7 +183,7 @@ describe("bug-hunt regressions", () => {
       crewUnlocked: true,
       industryUpgrades: { bananas: 1, superEnergyMan: 1 },
       energyOverflow: 100,
-      pennyWorkers: [{ id: 1, energy: 200, budget: 0 }],
+      pennyWorkers: [{ id: 1, energy: 200 }],
     });
 
     expect(core.G.pennyWorkers[0].energy).toBe(200);

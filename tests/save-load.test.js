@@ -350,13 +350,27 @@ describe("hostile and malformed saves", () => {
       crewUnlocked: true,
       pennyWorkers: Array.from({ length: 5 }, () => ({
         id: 1,
-        packKey: "standard",
       })),
     });
 
     const ids = core.G.pennyWorkers.map((w) => w.id);
     expect(ids.length).toBe(5);
     expect(new Set(ids).size).toBe(5);
+  });
+
+  test("budgets from the old funded-crew system are refunded to cash", () => {
+    const core = bootWithSave({
+      v: 1,
+      cash: 1000,
+      crewUnlocked: true,
+      pennyWorkers: [
+        { id: 1, budget: 250, packKey: "premium", preset: "profit" },
+        { id: 2, budget: 75 },
+      ],
+    });
+
+    expect(core.G.cash).toBe(1325);
+    expect(core.G.pennyWorkers.every((w) => !("budget" in w))).toBe(true);
   });
 
   test("a contract with a non-object req is dropped, not loaded", () => {

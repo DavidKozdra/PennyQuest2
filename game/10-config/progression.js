@@ -276,42 +276,6 @@ const WORKER_SPECS = {
     },
   },
 };
-const WORKER_PRESETS = {
-  safe: {
-    name: "Safe",
-    packKey: "standard",
-    tag: "reliable cash",
-    expectedValueMult: 1,
-  },
-  profit: {
-    name: "Profit",
-    packKey: "premium",
-    tag: "quality route",
-    expectedValueMult: 1.05,
-  },
-  keyHunt: {
-    name: "Key Hunt",
-    packKey: "lucky",
-    tag: "key dates",
-    expectedValueMult: 1.12,
-    radar: 2,
-  },
-  errorHunt: {
-    name: "Error Hunt",
-    packKey: "mold",
-    tag: "errors",
-    expectedValueMult: 1.1,
-    magnifier: 2,
-  },
-  redHunt: {
-    name: "Red Hunt",
-    packKey: "premium",
-    tag: "red pennies",
-    expectedValueMult: 1,
-    redBonus: 0.0012,
-  },
-};
-
 const MARKET_SEASONS = {
   steady: {
     name: "Steady Table",
@@ -620,9 +584,8 @@ const MODIFIER_DEFS = {
   hungry_crew: {
     id: "hungry_crew",
     name: "HUNGRY CREW",
-    description:
-      "Workers cost more to fund, but crew earnings gain a multiplier.",
-    penaltyCopy: "Worker pack funding costs 35% more.",
+    description: "Workers tire faster, but crew earnings gain a multiplier.",
+    penaltyCopy: "Workers spend 35% more energy per pack.",
     rewardCopy: "Crew earnings increase by 50%.",
     affectedSystems: ["crew"],
     penalty: { crewCost: 1.35 },
@@ -630,7 +593,7 @@ const MODIFIER_DEFS = {
     minimumViableStrategyTags: ["crew", "automation"],
     unlockWeek: 4,
     difficultyRating: 3,
-    desc: "Crew funding costs 35% more; crew earnings are multiplied by 1.5.",
+    desc: "Workers spend 35% more energy per pack; crew earnings are multiplied by 1.5.",
     crewCost: 1.35,
     crewIncome: 1.5,
   },

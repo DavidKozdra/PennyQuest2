@@ -531,18 +531,20 @@ function applyPendingCharmToManualRoll(pennies, rollSeed) {
   G.pendingCharmEffect = "";
   return true;
 }
-function gumballOdds() {
+function gumballOdds(protectedTurn = false) {
   const rain = Math.min(5, dollarTreeLevel("makeItRain"));
+  // A protected miss used to be remapped from [0.9, 1) into [0.81, 0.9),
+  // entirely within the Dollar band. Express it in the displayed odds too.
   return {
     item: 0.48 - rain * 0.05,
     bundle: 0.2,
-    dollar: 0.22 + rain * 0.05,
-    nothing: 0.1,
+    dollar: (protectedTurn ? 0.32 : 0.22) + rain * 0.05,
+    nothing: protectedTurn ? 0 : 0.1,
   };
 }
-function gumballOutcomeForRoll(value) {
+function gumballOutcomeForRoll(value, protectedTurn = false) {
   const roll = Math.max(0, Math.min(0.999999999, Number(value) || 0));
-  const odds = gumballOdds();
+  const odds = gumballOdds(protectedTurn);
   if (roll < odds.item) return "item";
   if (roll < odds.item + odds.bundle) return "bundle";
   if (roll < odds.item + odds.bundle + odds.dollar) return "dollar";
@@ -562,19 +564,16 @@ function grantGumballPackBundle() {
   }
   return granted;
 }
-function rollGumball(forcedRoll) {
+function rollGumball(forcedRoll, inWorld = false) {
   if (G.packMasteryPoints < GUMBALL_COST_MP) return null;
   G.packMasteryPoints -= GUMBALL_COST_MP;
   G.gumballRolls = Math.max(0, Math.floor(Number(G.gumballRolls) || 0)) + 1;
   const roll = forcedRoll == null ? itemRng.random() : forcedRoll;
-  let outcome = gumballOutcomeForRoll(roll);
-  // A dud is a soft loss, never a dead end: refund part of the MP and arm
-  // the following pull so an otherwise-empty result is converted to reward.
-  if (G.gumballPity && outcome === "nothing")
-    outcome = gumballOutcomeForRoll(roll * (1 - gumballOdds().nothing));
+  const outcome = gumballOutcomeForRoll(roll, G.gumballPity);
   let label = "Nothing. The machine keeps the MP.";
   let itemKind = "";
   let itemType = "";
+  let colors, id;
   if (outcome === "item") {
     const keys = Object.keys(CHARM_DEFS);
     const key = keys[Math.floor(itemRng.random() * keys.length)] || keys[0];
@@ -584,6 +583,10 @@ function rollGumball(forcedRoll) {
     itemType = key;
   } else if (outcome === "bundle") {
     const packs = grantGumballPackBundle();
+    if (inWorld)
+      colors = packs.map(
+        (key) => PACK_SPRITES[key]?.paper || PACKS[key].colors[0],
+      );
     const counts = packs.reduce(
       (out, key) => Object.assign(out, { [key]: (out[key] || 0) + 1 }),
       {},
@@ -593,6 +596,7 @@ function rollGumball(forcedRoll) {
       .join(" · ");
   } else if (outcome === "dollar") {
     const dollar = grantDollar();
+    id = dollar.id;
     label = `${DOLLAR_DEFS[dollar.type].name} · ${dollarRarity(dollar.type)}${dollar.marks.length ? ` · ${dollar.marks.map((mark) => mark.name).join(", ")}` : " · clean"}`;
     itemKind = "dollar";
     itemType = dollar.type;
@@ -617,14 +621,18 @@ function rollGumball(forcedRoll) {
     result,
     ...normalizeGumballHistory(G.gumballHistory),
   ]);
-  play(
-    outcome === "nothing" ? "thud" : outcome === "dollar" ? "jackpot" : "win",
-  );
-  if (outcome !== "nothing") moneyBurst();
-  toast(`Gumball: ${label}`);
+  // Settle once at the crank. The scene only reveals the recorded result,
+  // even when the player walks away or reloads before the capsule opens.
+  if (!inWorld) {
+    play(
+      outcome === "nothing" ? "thud" : outcome === "dollar" ? "jackpot" : "win",
+    );
+    if (outcome !== "nothing") moneyBurst();
+    toast(`Gumball: ${label}`);
+  }
   scheduleSave();
   refreshAll();
-  return result;
+  return inWorld ? { ...result, id, colors } : result;
 }
 function buyDollarTreeUpgrade(key) {
   const def = DOLLAR_TREE_DEFS[key];

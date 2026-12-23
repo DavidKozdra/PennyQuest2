@@ -299,7 +299,7 @@ const CHARM_DEFS = {
   bananaCharm: {
     name: "BANANA CHARM",
     icon: "tab-crew",
-    desc: "Makes the crew 5% more efficient and their packs 5% cheaper.",
+    desc: "Makes the crew 5% more efficient and their packs take 5% less energy.",
     tags: ["charm", "crew"],
   },
   snowCharm: {
@@ -767,9 +767,11 @@ const CREW_UNLOCK_PIPE_GRANT = 8;
 const WORKER_HIRE_PIPE_COST = 8;
 const WORKER_MAX_ENERGY = 60;
 const WORKER_DAILY_RECOVERY = 15;
-const WORKER_PACK_DISCOUNT = 0.25;
-const WORKER_DRINK_COST = 25;
-const WORKER_DRINK_ENERGY = 20;
+// Monkeys crack pool packs until tired; this only stops a runaway refund loop.
+const CREW_SHIFT_PACK_CAP = 200;
+// While the day runs, one monkey cracks a pool pack every 10–15 seconds.
+const CREW_TICK_MIN_MS = 10_000;
+const CREW_TICK_MAX_MS = 15_000;
 const PIPE_FIND_CHANCE = 0.018;
 const FACTORY_UNLOCK_EARNED = 100000000; // $1,000,000 lifetime earned
 const FACTORY_COST = 12500000; // $125,000
@@ -875,7 +877,7 @@ const INDUSTRY_UPGRADE_DEFS = {
     tag: "MARKS",
     cost: 4,
     requires: "bananas",
-    desc: "+5% beneficial mark chance, +5% crew penny value, and -15% monkey pack cost per stack.",
+    desc: "+5% beneficial mark chance, +5% crew penny value, and -15% monkey energy per pack per stack.",
   },
   industrialist: {
     name: "MINES AND FACTORIES",
@@ -889,7 +891,7 @@ const INDUSTRY_UPGRADE_DEFS = {
     cost: 10,
     max: 1,
     requires: "bananas",
-    desc: "Apes strong together. At day end the crew trades budget between each other so no monkey idles broke while another hoards.",
+    desc: "Apes strong together. At day end the crew shares energy so no monkey idles tired while another rests.",
   },
   beerBoy: {
     name: "BEER BOY",

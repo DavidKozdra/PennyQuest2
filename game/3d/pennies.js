@@ -1,5 +1,6 @@
 import * as T from "three";
 import {
+  batchSolids,
   box,
   cylinder,
   group,
@@ -45,6 +46,7 @@ function hand(parent, side) {
   oval(thumb, leather, 0.053, 0.115, 0.059, 0, 0.022, 0);
   oval(thumb, hide, 0.047, 0.074, 0.052, 0, 0.078, 0.006);
   oval(thumb, "#d48645", 0.029, 0.04, 0.012, 0, 0.109, 0.049);
+  batchSolids(h);
   return h;
 }
 
@@ -107,11 +109,12 @@ function buttonLegend(label) {
 }
 
 export function createPennies(scene, camera, random) {
-  const changeMint = createMint(100);
+  const changeMint = createMint(100, 24);
   changeMint.issue();
   const { geometry: geo, material: mat } = changeMint;
   const model = new T.Object3D();
-  // The piles along the rails are static. Draw the coins as one mesh.
+  // Keep the two banks separate so a new display can take its place
+  // on the desk without intersecting the stacks or their shadows.
   const piles = [
     [1.69, -0.65, 11],
     [1.89, -0.24, 5],
@@ -121,22 +124,27 @@ export function createPennies(scene, camera, random) {
     [1.61, 0.55, 3],
   ];
   const loose = 20;
-  const change = new T.InstancedMesh(
-    geo,
-    mat,
-    loose + piles.reduce((count, pile) => count + pile[2], 0),
-  );
-  scene.add(change);
-  let index = 0;
+  const banks = [group(scene), group(scene)];
+  const bank = (x) => banks[Number(x > 0)];
+  for (const row of banks) {
+    const change = new T.InstancedMesh(
+      geo,
+      mat,
+      loose + piles.reduce((count, pile) => count + pile[2], 0),
+    );
+    change.count = 0;
+    row.add(change);
+  }
   function placeCoin(x, y, z, r, h) {
     model.position.set(x, y, z);
     model.rotation.set(0, random() * tau, 0);
     model.scale.set(r, h, r);
     model.updateMatrix();
-    change.setMatrixAt(index++, model.matrix);
+    const change = bank(x).children[0];
+    change.setMatrixAt(change.count++, model.matrix);
   }
   for (const [x, z, n] of piles) {
-    shade(scene, x, 0.003, z, 0.65, 0.58);
+    shade(bank(x), x, 0.003, z, 0.65, 0.58);
     for (let i = 0; i < n; i++)
       placeCoin(
         x + 0.025 * random(),
@@ -150,7 +158,7 @@ export function createPennies(scene, camera, random) {
     const x = (1.55 + random() * 0.89) * (i % 2 ? 1 : -1),
       z = random() * 1.4 - 0.25;
     placeCoin(x, 0.014, z, 0.103, 0.028);
-    shade(scene, x, 0.002, z, 0.37, 0.35);
+    shade(bank(x), x, 0.002, z, 0.37, 0.35);
   }
   const held = group(camera);
   const palms = [hand(held, -1), hand(held, 1)];
@@ -275,7 +283,7 @@ export function createPennies(scene, camera, random) {
 
   // Ballistic release followed by two damped bounces, friction, and a
   // short wobble about the rim. Final radii keep the pile inside the mat.
-  function flight(t, automated, closeUp, turn) {
+  function flight(t, automated, closeUp, liftY, turn) {
     const g = 11,
       startY = automated ? 0.46 : 1.17,
       startZ = automated ? 0.45 : 1.19;
@@ -321,7 +329,7 @@ export function createPennies(scene, camera, random) {
       const rise = i === featureIndex ? closeUp : 0;
       if (rise) {
         target.position
-          .set(0, 0.041, -0.6)
+          .set(0, liftY, -0.6)
           .applyQuaternion(camera.quaternion)
           .add(camera.position);
         target.rotation.set(Math.PI / 2 - 0.075, turn, -0.04, "YXZ");
@@ -352,6 +360,11 @@ export function createPennies(scene, camera, random) {
 
   return {
     scatter,
+    changeMint,
+    makeRoom(charms, bills) {
+      banks[0].position.z = charms ? 1.19 : 0;
+      banks[1].position.z = bills ? 1.246 : 0;
+    },
     update({
       time,
       age,
@@ -361,6 +374,7 @@ export function createPennies(scene, camera, random) {
       canCrack,
       showHands,
       closeUp,
+      liftY,
       turn,
     }) {
       setPack(pack);
@@ -423,11 +437,13 @@ export function createPennies(scene, camera, random) {
         );
         half.rotation.z = -Math.PI / 2 + side * split * 0.5;
       }
-      featured.visible =
-        shadows.visible =
-        pool.visible =
-          cracking && age >= 0.2;
-      if (pool.visible) flight(age - 0.2, powered, closeUp, turn);
+      const flying = cracking && age >= 0.2;
+      if (flying) flight(age - 0.2, powered, closeUp, liftY, turn);
+      // Three compiles visible materials even for empty instanced meshes.
+      // An unmarked opening has no close-up texture to bind.
+      pool.visible = flying && pool.count > 0;
+      featured.visible = flying && featured.count > 0;
+      shadows.visible = flying && shadows.count > 0;
     },
   };
 }

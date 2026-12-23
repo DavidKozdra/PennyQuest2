@@ -7,6 +7,8 @@ let tableResult = null;
 let lastReceipt = null;
 let phone = null;
 let phoneFromMenu = false;
+let fieldControls = null;
+let deskSyncIn = 0;
 const fieldStates = new Set(["counter", "open"]);
 const phoneApps = new Map([
   ...TABS.filter(({ state }) => state !== "counter").map(({ state, key }) => [
@@ -53,8 +55,12 @@ function initFirstPerson() {
   const sourceCanvas = document.getElementById("table-view");
   try {
     tableView =
-      window.PennyTable?.createTable(sourceCanvas, KE, PACK_OPEN_MS / 1000) ||
-      null;
+      window.PennyTable?.createTable(
+        sourceCanvas,
+        KE,
+        PACK_OPEN_MS / 1000,
+        GUMBALL_COST_MP,
+      ) || null;
   } catch (error) {
     console.warn(
       "Unable to initialize 3D rendering. Using the illustrated table.",
@@ -63,27 +69,264 @@ function initFirstPerson() {
   }
   if (!tableView) return;
   const canvas = tableView.canvas || sourceCanvas;
+  if (tableView.mode) setupFieldControls();
 
   // Let the browser track one finger or mouse from press through release.
-  // A drag looks around, a stationary primary press cracks the held pack.
+  // A drag looks around. A tap interacts with the object under the pointer.
+  let lookPointer = null;
   canvas.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0 || !tableInputActive()) return;
+    if (event.button !== 0 || !tableInputActive() || lookPointer !== null)
+      return;
+    lookPointer = event.pointerId;
     canvas.setPointerCapture(event.pointerId);
     tableView.beginPointer(event.clientX, event.clientY);
   });
   canvas.addEventListener("pointermove", (event) => {
     if (canvas.hasPointerCapture(event.pointerId))
       tableView.movePointer(event.clientX, event.clientY);
+    else if (event.pointerType === "mouse" && tableInputActive()) {
+      const hit = tableView.targetAt?.(event.clientX, event.clientY);
+      canvas.classList.toggle("aiming", !!hit && hit !== "crack");
+    }
   });
   canvas.addEventListener("pointerup", (event) => {
     if (!canvas.hasPointerCapture(event.pointerId)) return;
     tableView.movePointer(event.clientX, event.clientY);
-    if (tableView.endPointer() && tableInputActive())
-      pressTableButton("btn-crack");
+    if (!tableView.endPointer() || !tableInputActive()) return;
+    const hit = tableView.targetAt
+      ? tableView.targetAt(event.clientX, event.clientY)
+      : "crack";
+    if (hit === "chair") changeSeat();
+    else if (hit === "machine") useMachine();
+    else if (hit === "raymond") tableView.provoke();
+    else if (hit?.kind) showItemDetail(hit);
+    else if (hit === "crew" && G.crewUnlocked)
+      tabrow.querySelector('[data-tab="crew"]')?.click();
+    else if (hit === "crack" && atChair()) pressTableButton("btn-crack");
   });
-  canvas.addEventListener("lostpointercapture", () => tableView.endPointer());
+  canvas.addEventListener("lostpointercapture", () => {
+    tableView.endPointer();
+    lookPointer = null;
+  });
   addEventListener("blur", () => tableView.reset());
   addEventListener("keyup", (event) => tableView.key(event.code, false));
+}
+
+function atChair() {
+  return !tableView?.mode || tableView.mode() === "seated";
+}
+
+function changeSeat() {
+  if (!tableInputActive() || !tableView?.toggleSeat) return;
+  if (
+    !["walking", "seated", "approaching", "machine"].includes(tableView.mode())
+  )
+    return;
+  clearTableResult();
+  tableView.toggleSeat();
+  play("chair");
+  syncFieldControls();
+}
+
+function useMachine() {
+  if (!tableInputActive() || !tableView?.machine) return;
+  if (tableView.mode() === "walking") {
+    tableView.approachMachine();
+    play("pop");
+    syncFieldControls();
+    return;
+  }
+  if (
+    tableView.mode() !== "machine" ||
+    tableView.machine.busy ||
+    gumballRollPending
+  )
+    return;
+  const result = rollGumball(undefined, true);
+  if (!result) {
+    play("thud");
+    return;
+  }
+  play("stamp");
+  tableView.machine.start(result);
+  syncFieldControls();
+}
+
+function leaveMachine() {
+  if (!tableInputActive()) return;
+  tableView.leaveMachine();
+  syncFieldControls();
+}
+
+function syncMachineControls(mode) {
+  const { machine, go, exit, roll, status } = fieldControls;
+  const atMachine = mode === "machine";
+  const busy = tableView.machine?.busy || gumballRollPending;
+  const result = tableView.machine?.result;
+  const ready = G.packMasteryPoints >= GUMBALL_COST_MP;
+  const version = [
+    mode,
+    G.settings.language,
+    ready,
+    busy,
+    G.gumballRolls,
+    !!result,
+    G.gumballPity,
+    G.dollarTree?.makeItRain,
+  ].join("|");
+  if (fieldControls.machineVersion === version) return;
+  fieldControls.machineVersion = version;
+  machine.hidden = !atMachine && mode !== "approaching";
+  go.hidden = mode !== "walking" || !tableView.machine;
+  fieldControls.button.hidden = !machine.hidden;
+  go.querySelector("span").textContent = t("gumball.machine");
+  go.title = t("gumball.machine") + " (E)";
+  go.setAttribute("aria-label", t("gumball.machine"));
+  exit.title = t("gumball.leave");
+  exit.setAttribute("aria-label", exit.title);
+  roll.parentElement.hidden = !atMachine;
+  if (!atMachine) return;
+  roll.disabled = busy || !ready;
+  roll.setAttribute("aria-busy", String(busy));
+  roll.querySelector("span").textContent =
+    t("gumball.roll") + " · " + GUMBALL_COST_MP + " MP";
+  const odds = gumballOdds(G.gumballPity);
+  const terms = [
+    ["item", "charmItem"],
+    ["bundle", "title.bundle"],
+    ["dollar", "dollar"],
+    ["nothing", "nothing"],
+  ];
+  const chances = terms
+    .map(
+      ([outcome, key]) =>
+        Math.round(odds[outcome] * 100) + "% " + t("gumball." + key),
+    )
+    .join(" · ");
+  roll.title = chances;
+  status.textContent = "";
+  if (result) {
+    const title = document.createElement("strong");
+    title.textContent = result.label;
+    status.append(title);
+    if (result.outcome !== "nothing") {
+      const effect = document.createElement("span");
+      effect.textContent = gumballResultEffect(result);
+      status.append(effect);
+    }
+  } else if (!busy) {
+    status.textContent = ready ? chances : t("gumball.need");
+  }
+  status.hidden = busy && !result;
+}
+
+function setupFieldControls() {
+  const root = document.getElementById("field-controls");
+  const button = root.querySelector("#chair-control");
+  const pad = root.querySelector("#walk-pad");
+  const thumb = pad.firstElementChild;
+  fieldControls = {
+    root,
+    button,
+    label: button.querySelector("span"),
+    tip: root.querySelector("#walk-tip"),
+    pad,
+    thumb,
+  };
+  Object.assign(fieldControls, {
+    go: root.querySelector("#machine-go"),
+    machine: root.querySelector("#machine-controls"),
+    exit: root.querySelector("#machine-exit"),
+    roll: root.querySelector("#machine-roll"),
+    status: root.querySelector("#machine-status"),
+  });
+  fieldControls.go.addEventListener("click", useMachine);
+  fieldControls.roll.addEventListener("click", useMachine);
+  fieldControls.exit.addEventListener("click", leaveMachine);
+  button.addEventListener("click", changeSeat);
+  root.classList.toggle("touch", navigator.maxTouchPoints > 0);
+  let pointer = null;
+  function steer(event) {
+    if (
+      pointer !== event.pointerId ||
+      !tableInputActive() ||
+      tableView.mode() !== "walking"
+    )
+      return;
+    const rect = pad.getBoundingClientRect();
+    const dx = event.clientX - rect.left - rect.width / 2;
+    const dy = event.clientY - rect.top - rect.height / 2;
+    const r = Math.max(1, rect.width * 0.325);
+    const div = Math.max(r, Math.hypot(dx, dy));
+    thumb.style.transform = `translate(${(dx * r) / div}px,${(dy * r) / div}px)`;
+    tableView.setStick(dx / div, dy / div);
+  }
+  pad.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || pointer !== null) return;
+    pointer = event.pointerId;
+    pad.setPointerCapture(pointer);
+    steer(event);
+  });
+  pad.addEventListener("pointermove", steer);
+  function release() {
+    thumb.style.transform = "";
+    pointer = null;
+    tableView.setStick(0, 0);
+  }
+  pad.addEventListener("lostpointercapture", release);
+  addEventListener("blur", release);
+}
+
+function syncFieldControls(marker = null) {
+  if (!fieldControls) return;
+  const mode = tableView.mode();
+  const { root, button, tip } = fieldControls;
+  const walking = mode === "walking";
+  const visible =
+    tableInputActive() &&
+    (walking ||
+      mode === "seated" ||
+      mode === "machine" ||
+      mode === "approaching");
+  if (document.body.dataset.posture !== mode) {
+    document.body.dataset.posture = mode;
+    if (mode !== "seated") clearTableResult();
+  }
+  if (root.hidden === visible) root.hidden = !visible;
+  if (!visible) return;
+  syncMachineControls(mode);
+  if (
+    fieldControls.posture !== mode ||
+    fieldControls.language !== G.settings.language
+  ) {
+    fieldControls.posture = mode;
+    fieldControls.language = G.settings.language;
+    const label = walking ? t("hud.sit") : t("hud.stand");
+    fieldControls.label.textContent = label;
+    button.title = label + " (F)";
+    tip.textContent = t(
+      root.classList.contains("touch") ? "hud.walkTouch" : "hud.walk",
+    );
+  }
+  // Dock the shortcut when projecting it onto the seat would crowd the
+  // phone, movement stick, or top bar on a narrow display.
+  const onChair = !!(
+    walking &&
+    marker?.visible &&
+    Math.min(marker.x, 1 - marker.x) * innerWidth >= 62 &&
+    marker.y * innerHeight >
+      (innerWidth <= 700 && innerHeight > 480 ? 126 : 81) &&
+    ((1 - marker.y) * innerHeight > 157 ||
+      Math.min(marker.x, 1 - marker.x) * innerWidth >= 186)
+  );
+  if (onChair) {
+    button.style.left = (marker.x * 100).toFixed(2) + "%";
+    button.style.top = (marker.y * 100).toFixed(2) + "%";
+  } else if (button.classList.contains("at-chair")) {
+    button.style.removeProperty("left");
+    button.style.removeProperty("top");
+  }
+  button.classList.toggle("at-chair", onChair);
 }
 
 // Desktop and touch use the same compact sub-navigation inside the handset.
@@ -124,6 +367,7 @@ function updatePhoneBadge() {
   trigger.title = label + " (P)";
 }
 function setPhone(mode) {
+  deskSyncIn = 0;
   const trigger = document.getElementById("btn-phone");
   trigger.setAttribute("aria-expanded", String(!!mode));
   phone.hidden = !mode;
@@ -174,6 +418,7 @@ function syncFirstPerson(from, to) {
     setPhone("");
   }
   refreshPhoneLabels();
+  syncFieldControls();
 }
 
 function refreshPhoneLabels() {
@@ -280,7 +525,17 @@ function handleFieldKey(event) {
     togglePhone();
   else if (event.code === "Escape" && phoneVisible()) phoneBack();
   else if (!tableInputActive()) return false;
-  else if (event.code === "KeyQ") pressTableButton("pack-prev");
+  else if (event.code === "KeyF" && tableView?.mode) changeSeat();
+  else if (
+    event.code === "Escape" &&
+    ["approaching", "machine"].includes(tableView?.mode?.())
+  )
+    leaveMachine();
+  else if (event.code === "KeyE" && tableView?.machine && !atChair())
+    useMachine();
+  else if (!atChair()) {
+    if (!tableView?.key(event.code, true)) return false;
+  } else if (event.code === "KeyQ") pressTableButton("pack-prev");
   else if (event.code === "KeyE") pressTableButton("pack-next");
   else if (event.code === "KeyB") pressTableButton("btn-buy-pack");
   else if (event.target.tagName === "SELECT") return false;
@@ -342,6 +597,11 @@ function resetTable() {
   if (phone)
     phone.querySelector("#phone-contracts").removeAttribute("data-ready");
 }
+function pennyLensIcon() {
+  return `<svg viewBox="0 0 20 20" width="18" height="18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" aria-hidden="true">
+    <circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5M5.5 8h5"/><path class="lens-plus" d="M8 5.5v5"/>
+  </svg>`;
+}
 function renderReceipt() {
   const { total, count, errors, mp, finds } = lastReceipt;
   lastReceipt.language = G.settings.language;
@@ -363,9 +623,7 @@ function renderReceipt() {
       const label = names.join(" · ");
       button.title = label;
       button.innerHTML =
-        `<svg viewBox="0 0 20 20" width="17" height="17" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none" aria-hidden="true">
-        <circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5M5 8q0-2 2-3"/>
-      </svg>` +
+        pennyLensIcon() +
         escapeHtml(names[0]) +
         (names.length > 1 ? " +" + (names.length - 1) : "") +
         " ›";
@@ -388,6 +646,47 @@ function showTableResult({ total, count, errors, mp, pennies }, batch = false) {
   document.getElementById("roll-result").hidden = !!tableResult.delay;
 }
 
+// Read the same pool and worker costs as the Crew app. Rendering never
+// spends energy, opens a pack, generates a roll or writes to a worker.
+function tableInventory() {
+  const nextByEnergy = new Map();
+  const pack = (key) =>
+    key && PACKS[key]
+      ? {
+          color: PACK_SPRITES[key]?.paper || PACKS[key].colors[0],
+          size: PACKS[key].size,
+        }
+      : null;
+  const workers = G.crewUnlocked
+    ? G.pennyWorkers.map((w) => {
+        if (w.enabled && !nextByEnergy.has(w.energy))
+          nextByEnergy.set(w.energy, pack(nextCrewPackKey(w)));
+        return {
+          id: w.id,
+          enabled: w.enabled,
+          tired: w.energy <= 0,
+          job: w.specialization,
+          packs: w.packsOpened,
+          next: w.enabled ? nextByEnergy.get(w.energy) : null,
+          last: pack(w.lastPack),
+        };
+      })
+    : [];
+  const types = Object.keys(CHARM_DEFS).filter((key) => charmStacks(key) > 0);
+  const dollars = deskDollars();
+  const count = Math.min(
+    dollars.length,
+    Math.max(1, G.wallet.filter(Boolean).length),
+  );
+  const note = (d) => ({ kind: "dollar", type: d.type, id: d.id });
+  return {
+    workers,
+    types,
+    bills: dollars.slice(0, count).map(note),
+    extra: dollars[count] ? note(dollars[count]) : null,
+  };
+}
+
 function updateFirstPerson(elapsed) {
   if (
     !tableView ||
@@ -400,7 +699,14 @@ function updateFirstPerson(elapsed) {
   const pk = PACKS[key] || PACKS.standard;
   const powered = !roll && redButtonUnlocked();
   const atIntro = gsm.is("intro");
-  tableView.frame(elapsed / 1000, {
+  if (tableView.syncDesk && document.body.classList.contains("field")) {
+    deskSyncIn -= elapsed;
+    if (deskSyncIn <= 0) {
+      tableView.syncDesk(tableInventory());
+      deskSyncIn = 125;
+    }
+  }
+  const marker = tableView.frame(elapsed / 1000, {
     pack: {
       key,
       size: pk.size,
@@ -421,7 +727,13 @@ function updateFirstPerson(elapsed) {
     reduceMotion: rollSummaryReducedMotion(),
     phoneOpen: phoneVisible(),
     blocked: blockingModalIsOpen(),
+    urgent:
+      fieldStates.has(gsm.getState()) &&
+      (G.dayRemainingMs < 5500 || G.day === 7) &&
+      G.cash - G.debt < weeklyRent(),
+    sound: play,
   });
+  syncFieldControls(marker);
   if (tableResult) {
     tableResult.remaining -= elapsed;
     tableResult.delay -= elapsed;

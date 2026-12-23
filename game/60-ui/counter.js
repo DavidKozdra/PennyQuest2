@@ -416,15 +416,11 @@ function renderCounter() {
   el.querySelector("#pack-prev").classList.toggle("is-hidden", !carousel);
   el.querySelector("#pack-next").classList.toggle("is-hidden", !carousel);
   const pk = PACKS[selPack] || PACKS.standard;
-  const owned = G.packs[selPack] || 0;
   const powered = redButtonUnlocked();
   desk.classList.toggle("taped-pack", selPack === "kozdra");
   el.querySelector("#pack-card").style.background =
     `linear-gradient(135deg, ${pk.colors[0]}, ${pk.colors[1]})`;
   el.querySelector("#pack-name").textContent = packName(selPack);
-  const ownedBadge = el.querySelector("#pack-owned");
-  ownedBadge.textContent = String(owned);
-  ownedBadge.classList.toggle("empty", owned <= 0);
   el.querySelector("#pack-count").innerHTML =
     `${escapeHtml(t("counter.packCount", { size: pk.size }))}${powered ? `+1 ${masteryStar()}` : `${packEnergyCost(selPack)}${icon("energy")} ${escapeHtml(t("counter.toCrack"))}`}`;
   const masteryOpened = Math.max(
@@ -533,6 +529,9 @@ function paintCrackButton() {
   const crack = el.querySelector("#btn-crack");
   const owned = G.packs[selPack] || 0;
   const powered = redButtonUnlocked();
+  const ownedBadge = el.querySelector("#pack-owned");
+  ownedBadge.textContent = String(owned);
+  ownedBadge.classList.toggle("empty", owned <= 0);
   const tooTired = owned > 0 && G.energy < packEnergyCost(selPack);
   const waiting = !!tableView && tooTired;
   crack.innerHTML = waiting
@@ -547,6 +546,11 @@ function paintCrackButton() {
       ? t("counter.tooTiredTitle")
       : "";
   crack.classList.toggle("tired", tooTired);
+  // An empty pool is a dead end until the player buys: nudge them to the buy
+  // button. Only when it can actually be pressed.
+  const buy = el.querySelector("#btn-buy-pack");
+  const poolEmpty = !Object.values(G.packs).some((n) => Number(n) > 0);
+  buy.classList.toggle("buy-attention", poolEmpty && !buy.disabled);
   crack.classList.toggle("red-opener", powered);
   if (powered) {
     const plan = redButtonPlan();

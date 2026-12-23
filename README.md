@@ -6,30 +6,73 @@ Raymond has an offer. Sit across from him at his table in full 3D, spend twenty 
 a day cracking penny rolls, sell him the copper, and try to make his weekly quota.
 Collect key dates, marks, and rare red pennies as you build up a crew and a coin business.
 
-The whole game is a first-person 3D scene: Raymond, the table, the lantern, the copper
-stacks and every penny you crack are real 3D models rendered with Three.js. You look
-around the table, break rolls in your own hands and watch the coins land on the felt.
+You start on a wooden deck facing Raymond. Walk around the benches, visit the
+Gumball Machine on the right or click the green chair to sit down. At the desk
+you can break a roll in your hands and watch the coins land on the felt.
 
-![A taped Kozdra roll held across the table from Raymond](docs/screenshots/first-person.jpg)
+![Raymond’s desk, the green chair and the Gumball Machine on the deck](docs/screenshots/deck.jpg)
 
 ## Controls
 
 | Action | Keyboard or controller | Mouse or touch |
 | --- | --- | --- |
-| Look around the table | WASD, arrow keys or the left gamepad stick | Drag the scene |
-| Crack a roll | Space | Click or tap the scene or the Crack button |
-| Switch packs | Q / E | Use the arrows beside the pack name |
-| Buy the selected quantity | B | Use the gold Buy button |
+| Walk | WASD or left gamepad stick | Use the touch stick |
+| Look around | Arrow keys or right gamepad stick | Drag the scene |
+| Sit at the desk | F | Click the chair or tap Sit |
+| Stand up | F or WASD | Tap Stand |
+| Approach the Gumball Machine while standing | E | Tap the machine or its shortcut |
+| Turn the crank for 5 MP | E at the machine | Tap the crank or Roll the Machine |
+| Leave the machine | Escape or WASD | Tap the back arrow |
+| Crack a roll while seated | Space | Tap the roll, felt or Crack button |
+| Switch packs while seated | Q / E | Use the arrows beside the pack name |
+| Buy the selected quantity while seated | B | Use the gold Buy button |
 | Open or put away the phone | P | Use the phone at bottom right or the close button |
 | Return to the phone home screen | Escape | Use the back arrow or the home bar |
 | Open the Pack Tree | P, then select Tree | Tap the MP star |
 | Finish today | Tab to Skip Day and press Enter | Tap the red Skip Day button |
 
 A roll cracks in **0.56 seconds**. Your hands snap it in half, the pennies spill across
-the table and the camera follows them onto the felt,
-where a gold rim identifies a marked find. The payout shows the total sale price,
-the number of pennies and marks, and the MP you earned. Turn on **Inspect every penny**
-in the phone’s Settings to choose marks and keep coins individually inside the phone.
+the table and the camera follows them onto the felt. The first marked penny lifts
+and turns toward you. You can crack the next roll as soon as the payout appears.
+The receipt shows the sale price, penny count, marked penny count and MP earned.
+
+### Around the desk
+
+Tap a charm on the left or a Dollar on the right to inspect it. Drag the model
+to turn it, tap to flip it, and use the arrows to browse your collection.
+The phone’s **Items** app also has a **View in 3D** button. The rack shows one
+pendant per owned type. Equipped Dollars fan out in wallet order, with a stack
+behind them for spares.
+
+Click a worker to manage the crew. Click Raymond’s face to provoke him. He
+tracks you as you walk, bares his fangs, huffs and slams his paws on the desk.
+
+![A worker cracking a roll beside Raymond, with the charm rack and Dollar wallet on the desk](docs/screenshots/desk.jpg)
+
+### Gumball Machine
+
+Approaching is free. Each turn costs **5 MP**. The globe spins and a capsule
+rolls into the tray. A Charm or Dollar floats above the crank for inspection.
+You can also win three packs. An empty capsule refunds 2 MP and guarantees a
+prize on the next turn. The machine and the phone’s Shop share the same
+balance, prizes and history. You keep your reward if you walk away mid-spin.
+
+![An Error Charm above the crank of the Gumball Machine](docs/screenshots/gumball.jpg)
+
+### Inspecting a penny
+
+Select the magnifying glass on the payout or your phone’s latest receipt to browse
+the marked pennies. You can also open any penny in **Collection**. Drag it or use
+the arrow keys to tilt it in the light. Select a mark’s name to zoom in on it.
+Select the name again to zoom out. Tap the coin or press Space to flip it over.
+Turn on **Inspect every penny** in Settings to examine coins before collecting them.
+
+[Compare all eight marks against an unmarked penny](docs/screenshots/penny-marks.jpg).
+Each penny carries its own date, mint and wear. Marks can appear together. Look
+between the B and E in LIBERTY for a [die chip](https://www.error-ref.com/die-chips/),
+or below the date for a [repunched mint mark](https://com.doubleddie.com/repunched-mint-marks-rpms-over-mint-marks-omms/).
+The Kozdra design exaggerates the relief so tiny details remain visible
+on a phone.
 
 Devices without WebGL 2 use a software renderer that draws the same 3D scene at a
 lower resolution.
@@ -50,21 +93,24 @@ python3 -m http.server 8000 --directory dist
 ```
 
 Any static file server works. Progress is saved to `localStorage`, so the same origin and
-port will restore your run.
+port will restore your run. Open [the desk demo](http://localhost:8000/index.html?demo=desk)
+on the local server to try the deck with four workers, Charms, Dollars and 35 MP.
+The demo leaves your saved progress alone.
 
 The production build is an offline-first PWA. Its service worker installs after caching
 the whole game, including the fonts, engine, sorting puzzle, icons, Three.js renderer
 and music. `npm run build` stages the
 bundle in `dist/` and generates a cache version from its contents. Run
-`npm run check:pwa-offline` after building to verify the opening, phone receipts,
-the Tree app and software rendering in an offline Chromium session.
+`npm run check:pwa-offline` after building to verify the opening, coin faces, flipping, phone receipts,
+the Tree app, walking, seating, the Gumball Machine, desk items and software rendering
+in an offline Chromium session.
 
 ## How it plays
 
 - **Counter** — A Kozdra pack costs 5¢ for five pennies held together with duct tape.
   A Copper Gold roll contains 50. Smaller rolls have better ordinary mark odds per penny.
   Special packs can also have their own guaranteed finds.
-- **Twenty-second days** — The countdown runs while you are at the table. Opening the
+- **Twenty-second days** — The countdown runs on the deck and at the desk. Opening the
   phone, Settings, blocking dialogs and hidden tabs pause the clock. At zero or on **Skip Day**,
   any unpaid pennies in the open roll are collected before the day closes.
 - **Energy** — Regain 1 energy per second between rolls, up to your current cap.
@@ -96,7 +142,10 @@ the Tree app and software rendering in an offline Chromium session.
 - **Market** — find the copper speculation index in the Shop. Hype affects penny values
   and drifts over time. Press releases and endorsements can push it higher.
 
-- **Crew** — hired workers (unlocks after week 2) who crack packs for you using pipe currency.
+- **Crew** — Hire Penny Monkeys with pipes after week 3, or earlier with Crew Union.
+  They take turns opening a pack from your stock every 10–15 seconds while the clock
+  runs and work through the remaining stock at day’s end as energy allows. Up to six
+  workers appear at once. Larger crews rotate through the benches.
 - **Debt** — Raymond collects his quota each week, paying down old debt first. **Reset Run**
   keeps purchased Tree upgrades, red pennies, Pennypedia discoveries, and album tiers while
   resetting Copper Draft permits, the active collection, and machinery.

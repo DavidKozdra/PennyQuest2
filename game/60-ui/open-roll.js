@@ -486,10 +486,11 @@ function renderCurrentPenny() {
   const face = el.querySelector("#penny-face");
   face.setAttribute("aria-label", t("penny.inspect") + " · " + p.year);
   face.title = t("penny.inspect");
-  if (!showPennyFace(face, p, 176)) {
+  const model = pennyModel(p);
+  if (!showPennyFace(face, model, 176)) {
     face.innerHTML = `<div style="transform:rotate(-8deg);">
         <div>${escapeHtml(p.year)}</div>
-        <div style="font-size:1rem;margin-top:0.25rem;">${escapeHtml(p.mint || "•")}</div>
+        <div style="font-size:1rem;margin-top:0.25rem;">${escapeHtml(model.mint || "•")}</div>
         <div style="font-size:0.4375rem;margin-top:0.375rem;opacity:.8;">${escapeHtml(t("open.oneCent"))}</div>
       </div>`;
   }
@@ -525,8 +526,13 @@ function renderCurrentPenny() {
 
   el.querySelector("#p-year").textContent = p.year;
   el.querySelector("#p-mintline").textContent = t("open.mintLine", {
-    mint: p.mint || t("open.philly"),
-    metal: p.isCopper ? t("open.copper") : t("open.zinc"),
+    mint: model.variety === "No D" ? "—" : model.mint || t("open.philly"),
+    metal:
+      model.variety === "Steel"
+        ? t("open.steel")
+        : model.copper
+          ? t("open.copper")
+          : t("open.zinc"),
   });
   el.querySelector("#p-sofar").textContent = t("open.rollTotal", {
     amount: fmt$(roll.collectedCents),

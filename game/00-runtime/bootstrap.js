@@ -99,7 +99,12 @@
     }
   });
 
-  if (!loadSave()) G.settings.language = preferredLocale();
+  const demoState = new URLSearchParams(location.search).get("demo");
+  // Keep the deck preview independent of a nearly expired clock, a loss,
+  // an unfinished roll, or items in the player's real wallet.
+  const previewDesk = demoState === "desk";
+  if (previewDesk) saveDisabled = true;
+  if (!loadSave({ settingsOnly: previewDesk })) G.settings.language = preferredLocale();
   G.prestige = normalizePrestige(G.prestige);
   G.albums = normalizeAlbums(G.albums);
   G.pennypedia = normalizePennypedia(G.pennypedia);
@@ -141,14 +146,25 @@
     pwa: (new URLSearchParams(location.search).get("source") === "pwa") || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches),
   });
 
-  // Dev/demo hook: index.html?demo=counter|open|collection|shop|market|debt
+  // Dev/demo hook: index.html?demo=counter|desk|open|collection|shop|market|debt
   // jumps straight to a state with sample data. Never touches your save.
-  const demoState = new URLSearchParams(location.search).get("demo");
-  if (demoState && (STATES.includes(demoState) || demoState === "reveal")) {
+  if (demoState && (STATES.includes(demoState) || demoState === "reveal" || previewDesk)) {
     saveDisabled = true;
     tw.close();
     G.cash = 2000; G.packs.standard = 3;
     if (demoState === "counter") { G.packs.kozdra = 1; selPack = "kozdra"; }
+    if (previewDesk) {
+      selPack = "kozdra";
+      G.packMasteryPoints = 35;
+      G.packs.kozdra = 20;
+      G.crewUnlocked = true;
+      G.pennyWorkers = normalizePennyWorkers(["sorter","historian","scrapper","red"].map(specialization => ({specialization, xp: 50})));
+      G.nextWorkerId = nextWorkerIdFrom(G.pennyWorkers);
+      G.pipes = 12;
+      crewTickRemainingMs = 3200;
+      for (const key of ["energyCharm","bananaCharm","snowCharm","packPrincessCharm","magnetCharm","masteryCharm"]) grantCharm(key);
+      for (const key of ["treeDollar","princess","allWork","redDollar"]) grantDollar(key, []);
+    }
     if (demoState === "crew") { G.crewUnlocked = true; G.pipes = 12; }
     if (demoState === "collection" || demoState === "market") {
       for (const p of generateRoll(424242, G.upgrades).slice(0, 12)) collectPenny(p);
@@ -161,7 +177,7 @@
       revealPenny(0);
       renderOpen();
     } else {
-      gsm.setState(demoState);
+      gsm.setState(previewDesk ? "counter" : demoState);
       if (demoState === "intro") startIntro();
     }
     // tw.close() may have already landed on "counter" with pre-demo values;
@@ -220,8 +236,8 @@
       // week / debt / economy actions
       endWeek, payDebtWithCash, bailOut, bailOutCost, buyDrink, buyUpgrade, buyRedPackDailyAccess,
       baseMarkChance, packBuySizes, redButtonPlan, crackStoredPacks,
-      collectPenny, buyPack, crackRoll, openPackBatch, processPennyCrew, copperGodOpen, contractSettlementReward, recordPennypedia,
-      WORKER_PRESETS, effectiveWorkerUpgrades, projectedWorkerEconomy,
+      collectPenny, buyPack, crackRoll, openPackBatch, processPennyCrew, tickPennyCrew, CREW_TICK_MIN_MS, CREW_TICK_MAX_MS, copperGodOpen, contractSettlementReward, recordPennypedia,
+      effectiveWorkerUpgrades, nextCrewPackKey, workerMaxEnergy,
       pushHype, publishPressRelease, hireIrFirm, buyTrumpLie, pressReleaseCost,
       HYPE_HISTORY_LEN, HYPE_TICK_MS, HYPE_BASELINE, normalizeHypeSamples, hypeChartGeometry, hypeAgoLabel, renderMarket,
       LEADERBOARD_TOP_HOLD_SECONDS, LEADERBOARD_POLL_MS, recordLeaderboardStanding, pollLeaderboardStanding,
@@ -230,7 +246,7 @@
       showRaymondDuel, raymondDuelPackKeys, makeRaymondDuelTable, showCopperDraft, showModifierDraft,
       showTutorial, showCrewUnlockCutscene, dismissTutorialForProgression,
       buyPackMasteryUpgrade, masteryUpgradeCost, packSaveChance, trainSelectedPack, checkAchievements,
-      packEnergyCost, workerPackCost, packUnlockWeek, packLockLabel, printerCost, printerTuneCost, printerPenniesPerPrinter, printerPenniesPerDay, factoryCost, factoryUpgradeCost, factoryDailyIncome, mineCost, mineUpgradeCost, mineDailyPipes, processPackMasteryDaily, recordPackOpen, packMasteryUpgradeLevel, masteryItemBonus, gainMasteryPoints,
+      packEnergyCost, workerPackEnergy, packUnlockWeek, packLockLabel, printerCost, printerTuneCost, printerPenniesPerPrinter, printerPenniesPerDay, factoryCost, factoryUpgradeCost, factoryDailyIncome, mineCost, mineUpgradeCost, mineDailyPipes, processPackMasteryDaily, recordPackOpen, packMasteryUpgradeLevel, masteryItemBonus, gainMasteryPoints,
       PACK_MASTERY_UPGRADES,
       grantCharm, activateCharm, pendingCharmEffect, applyPendingCharmToManualRoll, grantDollar, createDollar, placeDollarInWallet, removeDollarFromWallet, dollarGumballRarityForRoll, nextDollarType,
       grantPrinterPart, rollPrinterPart, tryFindPrinterPart, printerPartFindChance, placePrinterPart, removePrinterPartFromRig, scrapPrinterPart, craftCommonPrinterPart,

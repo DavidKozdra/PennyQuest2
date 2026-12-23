@@ -145,7 +145,7 @@ describe("first-person table", () => {
       expect(models[i]).toMatchObject({
         id: p.id,
         year: String(p.baseYear),
-        mint: p.mint,
+        mint: p.year === "1922 No D" ? "" : p.mint,
         grade: c.GRADES.findIndex((grade) => grade.name === p.grade.name),
         copper: p.isCopper,
         red: p.isRed,
@@ -181,7 +181,11 @@ describe("first-person table", () => {
     expect(c.G.openRoll).toBeNull();
   });
   test("a saved roll keeps stacked marks and a legacy single error on the same coins across all views", () => {
-    const loupe = { canvas: document.createElement("canvas"), show: jest.fn() };
+    const loupe = {
+      canvas: document.createElement("canvas"),
+      show: jest.fn(),
+      zoom: jest.fn(),
+    };
     window.PennyTable.createLoupe = () => loupe;
     window.PennyTable.pennyFace = jest.fn(() =>
       document.createElement("canvas"),
@@ -201,7 +205,13 @@ describe("first-person table", () => {
       grade: c.GRADES[0],
       isRed: true,
     });
-    pennies[3].error = c.ERRORS[5];
+    Object.assign(pennies[2], { year: "1922 No D", baseYear: 1922, mint: "D" });
+    Object.assign(pennies[3], {
+      year: "1909-S VDB",
+      baseYear: 1909,
+      mint: "D",
+      error: c.ERRORS[5],
+    });
     const firstId = pennies[1].id;
     c.saveNow();
     view.crack.mockClear();
@@ -218,11 +228,30 @@ describe("first-person table", () => {
       red: true,
       marks: ["Double Die Obverse", "BIE Error", "Smudge Mark"],
     });
-    expect(models[3].marks).toEqual(["Mystery Goo"]);
+    expect(models[2]).toMatchObject({
+      year: "1922",
+      variety: "No D",
+      mint: "",
+    });
+    expect(models[3]).toMatchObject({
+      year: "1909",
+      variety: "VDB",
+      mint: "S",
+      marks: ["Mystery Goo"],
+    });
     c.updateFirstPerson(200);
     const paid = c.G.cash;
     const time = c.G.dayRemainingMs;
-    get("#roll-result .view-marks").click();
+    const button = get("#roll-result .view-marks");
+    const space = new KeyboardEvent("keydown", {
+      key: " ",
+      code: "Space",
+      bubbles: true,
+      cancelable: true,
+    });
+    button.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(false);
+    button.click();
     expect(loupe.show).toHaveBeenLastCalledWith(models[1], true);
     expect(get("#pd-index").textContent).toBe("1 / 2");
     expect(
@@ -230,10 +259,21 @@ describe("first-person table", () => {
         (el) => el.textContent,
       ),
     ).toEqual(models[1].marks);
+    const chip = get('[data-zoom-mark="BIE Error"]');
+    chip.click();
+    expect(loupe.zoom).toHaveBeenCalledWith("BIE Error");
+    loupe.canvas.dispatchEvent(
+      new CustomEvent("penny-zoom", { bubbles: true, detail: "BIE Error" }),
+    );
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      get('[data-zoom-mark="Smudge Mark"]').getAttribute("aria-pressed"),
+    ).toBe("false");
     c.updateDayClock(4000);
     expect(c.G.dayRemainingMs).toBe(time);
     get("#pd-next").click();
     expect(loupe.show).toHaveBeenLastCalledWith(models[3], true);
+    expect(get("#pd-title").textContent).toBe("1909-S VDB");
     get("#pd-prev").click();
     get("#pd-x").click();
     c.updateFirstPerson(2800);
@@ -248,6 +288,28 @@ describe("first-person table", () => {
     get("#pd-x").click();
     expect(c.G.cash).toBe(paid);
     expect(c.G.totalOpened).toBe(5);
+  });
+  test("the text fallback shows the physical mint and treats a saved mint as plain text", () => {
+    const c = start();
+    c.G.settings.inspectRolls = true;
+    get("#btn-crack").click();
+    const [first, second] = c.G.openRoll.pennies;
+    Object.assign(first, { year: "1944 Steel", baseYear: 1944, mint: "A<B>C" });
+    Object.assign(second, { year: "1922 No D", baseYear: 1922, mint: "D" });
+    c.updateFirstPerson(150);
+    expect(get("#penny-face").textContent).toContain("A<B>C");
+    expect(get("#penny-face b")).toBeNull();
+    expect(get("#p-mintline").textContent).toContain("Steel");
+    jest.useFakeTimers();
+    try {
+      get("#btn-keep").click();
+      jest.advanceTimersByTime(350);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(get("#penny-face").textContent).toContain("1922 No D");
+    expect(get("#penny-face").textContent).toContain("•");
+    expect(get("#p-mintline").textContent).toContain("—");
   });
   test("inspecting a penny before collecting it preserves the open pack", () => {
     const loupe = { canvas: document.createElement("canvas"), show: jest.fn() };
@@ -265,6 +327,9 @@ describe("first-person table", () => {
       true,
     );
     expect(get("#pd-next")).toBeNull();
+    expect(get("#pd-value").textContent).toBe(
+      "$" + (c.finalPennyValue(roll.pennies[0]) / 100).toFixed(2),
+    );
     get("#pd-x").click();
     expect(c.G.openRoll).toBe(roll);
     expect(c.G.totalOpened).toBe(0);

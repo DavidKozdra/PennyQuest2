@@ -234,7 +234,7 @@ function renderShop() {
         <div style="background:#1a0f08;color:#f4e4bc;padding:0.5rem 0.75rem;font-family:VT323,monospace;font-size:1.125rem;border:0.1875rem solid #000;">${icon("energy")} ${escapeHtml(t("shop.maxEnergy"))} <b>${currentEnergyMax()}${icon("energy")}</b></div>
         ${beddingRows}
       </div>`;
-  const gumball = gumballOdds();
+  const gumball = gumballOdds(G.gumballPity);
   const gumballHistory = normalizeGumballHistory(G.gumballHistory);
   const gumballLastResult = normalizeGumballHistory([G.gumballLastResult])[0];
   const gumballPanel = `

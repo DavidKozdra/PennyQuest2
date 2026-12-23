@@ -732,10 +732,14 @@ function normalizeOpenRoll(value) {
   };
 }
 
-function loadSave() {
+function loadSave({ settingsOnly = false } = {}) {
   try {
     const data = saveApi.load();
     if (!data) return false;
+    if (settingsOnly) {
+      G.settings = { ...G.settings, ...data.settings };
+      return true;
+    }
     G.difficulty = normalizeDifficulty(data.difficulty);
     G.cash = finiteNumber(data.cash, STARTING_CASH);
     G.shopVisited = data.shopVisited === true;
@@ -782,6 +786,16 @@ function loadSave() {
       Math.floor(Number(data.energyOverflow) || 0),
     );
     G.pennyWorkers = normalizePennyWorkers(data.pennyWorkers);
+    // Crew used to run on funded budgets. Monkeys now crack the shared pack
+    // pool, so any budget left in an older save goes back to the wallet.
+    const strandedBudget = (
+      Array.isArray(data.pennyWorkers) ? data.pennyWorkers : []
+    ).reduce(
+      (sum, raw) =>
+        sum + Math.max(0, Math.floor(Number(raw && raw.budget) || 0)),
+      0,
+    );
+    if (strandedBudget > 0) G.cash += strandedBudget;
     G.nextWorkerId = Math.max(
       1,
       Number(data.nextWorkerId) || 1,
